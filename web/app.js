@@ -13,6 +13,7 @@ const palette = ['#496285', '#a35423', '#078575', '#235be1'];
 const local = './data/';
 let network, model, german, geography, graph, networkBase = local;
 const selectedReport = () => $('archive').value === 'allemagne' ? german : model;
+const stationLabel = (report, key) => report.station_labels?.[key] ?? title(key);
 
 function elm(type, text, cls) {
   const e = document.createElement(type);
@@ -298,7 +299,7 @@ function renderStations() {
   if (!report) return;
   const country=report===german ? 'DE' : $('analysis-country').value;
   $('stations').replaceChildren(...report.eda.stations.filter(x=>!country || x.country===country).map(x=>
-    row([title(x.station),x.country,n(x.days),n(x.n),fixed(x.p90_delay,1)+' min',pct(x.rate)])));
+    row([stationLabel(report,x.station),x.country,n(x.days),n(x.n),fixed(x.p90_delay,1)+' min',pct(x.rate)])));
 }
 
 function renderModels() {
@@ -309,7 +310,7 @@ function renderModels() {
   $('champion').textContent=b.champion_name;
   $('models').replaceChildren(...b.models.map(m=>row([
     m.id===b.champion ? elm('strong',m.name) : m.name,
-    fixed(m.selection.brier),fixed(m.test.brier),fixed(m.test.ap),fixed(m.test.roc_auc),
+    fixed(m.selection.brier,4),fixed(m.test.brier,4),fixed(m.test.ap,4),fixed(m.test.roc_auc,4),
     n(m.test.caught)+' / '+n(m.test.missed)+' · '+pct(m.test.recall_at_budget)
   ])));
   const ci=b.delta_brier_ci;
@@ -326,7 +327,7 @@ function renderModels() {
   $('cohort-title').textContent=archive ? 'Résultats par gare allemande' : 'Résultats par pays';
   $('cohort-label').textContent=archive ? 'Gare' : 'Pays';
   const groups=b.cohorts.filter(x=>x.dimension===(archive ? 'station' : 'country'));
-  const performance=c=>row([archive ? title(c.name) : c.name,n(c.n),n(c.missed),fixed(c.brier),fixed(c.reference_brier),fixed(c.ap)]);
+  const performance=c=>row([archive ? stationLabel(report,c.name) : c.name,n(c.n),n(c.missed),fixed(c.brier,4),fixed(c.reference_brier,4),fixed(c.ap,4)]);
   $('cohorts').replaceChildren(...(archive ? groups.map(performance) : ['LU','BE','FR'].map(code=>{
     const c=groups.find(g=>g.name===code);
     return c ? performance(c) : row([code,'Aucun cas de test','—','—','—','—']);
@@ -349,7 +350,7 @@ function renderReport() {
   const stations=[...new Set(report.benchmark.scenarios.map(s=>s.station))];
   const preferred=archive ? 'trier hbf' : 'metz';
   $('sim-station').replaceChildren(...stations.map(s=>{
-    const option=elm('option',title(s));
+    const option=elm('option',stationLabel(report,s));
     option.value=s;
     option.selected=s===preferred;
     return option;
@@ -365,7 +366,7 @@ function listCases() {
   const station=$('sim-station').value;
   $('sim-case').replaceChildren(...scenarios.flatMap((s,i)=>{
     if (s.station!==station) return [];
-    const option=elm('option',s.day+' · '+s.arrival.slice(11,16)+' · '+title(s.origin)+' → '+title(s.destination));
+    const option=elm('option',s.day+' · '+s.arrival.slice(11,16)+' · '+stationLabel(report,s.origin)+' → '+stationLabel(report,s.destination));
     option.value=i;
     return [option];
   }));

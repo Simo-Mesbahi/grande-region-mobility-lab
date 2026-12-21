@@ -12,7 +12,7 @@ import pandas as pd
 
 from .evaluate import train
 from .geography import Geography, normalize
-from .observations import eda, observed_pairs, stats_by_day
+from .observations import eda, observed_pairs, station_key, stats_by_day
 from .sources import CACHE, atomic_json, download, sha
 
 DATASET = "piebro/deutsche-bahn-data"
@@ -32,6 +32,7 @@ CHANGE_COLUMNS = [
     "id", "eva", "snapshot_timestamp", "arrival_change_time", "departure_change_time",
 ]
 EXTRACT_VERSION = 1
+REPORT_VERSION = 2
 
 
 def local_to_utc(series: pd.Series) -> pd.Series:
@@ -198,7 +199,7 @@ def build(output: Path, previous: Path | None, rebuild: bool) -> None:
     stations, station_hash = regional_stations(geo)
     scope_hash = hashlib.sha256(json.dumps(stations, sort_keys=True).encode()).hexdigest()
     fingerprint = hashlib.sha256(json.dumps(
-        [EXTRACT_VERSION, entries, scope_hash, geo.version], sort_keys=True
+        [EXTRACT_VERSION, REPORT_VERSION, entries, scope_hash, geo.version], sort_keys=True
     ).encode()).hexdigest()
     if previous and previous.exists():
         prior = json.loads(previous.read_text())
@@ -233,10 +234,13 @@ def build(output: Path, previous: Path | None, rebuild: bool) -> None:
         {"id": "stations-iris", "label": "Coordonnées des gares · Travel::Status::DE::IRIS",
          "url": "https://github.com/derf/Travel-Status-DE-IRIS/blob/master/share/stations.json"},
     ]
+    station_labels = {normalize(row["label"]): row["label"] for row in stations.values()}
+    for row in stations.values():
+        station_labels.setdefault(station_key(row["label"]), row["label"])
     report = {
         "schema": 1, "updated_at": datetime.now(timezone.utc).isoformat(), "evidence_level": "post_event_archive",
         "source_fingerprint": fingerprint, "model_sha256": sha(artifact), "inputs": inputs,
-        "eda": features, "benchmark": benchmark, "evidence": evidence,
+        "eda": features, "benchmark": benchmark, "evidence": evidence, "station_labels": station_labels,
     }
     atomic_json(artifact.parent / "provenance.json", {"sources": entries, "station_sha256": station_hash,
                                                     "geometry_sha256": geo.version,
