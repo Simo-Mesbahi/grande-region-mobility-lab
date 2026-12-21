@@ -22,6 +22,7 @@ CATEGORICAL=["station","country","source","origin","destination","hour","weekday
 FEATURES=NUMERIC+CATEGORICAL
 BANDS=np.array([5,8,12,18,25,41])
 ALERT_FRACTION=.10
+MIN_STATION_SUPPORT = 500
 
 
 def has_both_outcomes(part: pd.DataFrame) -> bool:
@@ -78,6 +79,36 @@ class EmpiricalReference:
             sample=self.stations_.get((station,band))
             p.append(prior if sample is None else (sample["sum"]+50*prior)/(sample["count"]+50))
         return np.column_stack((1-np.asarray(p),p))
+
+
+class ContextFrequency:
+    """Estimate a transferable risk from timetable context without station identity."""
+
+    @staticmethod
+    def keys(x):
+        return pd.DataFrame({"country": x["country"], "source": x["source"],
+                             "band": np.digitize(x["margin"], BANDS[1:-1]),
+                             "period": x["hour"].astype(int)//4, "weekend": x["weekday"].astype(int).ge(5)})
+
+    def fit(self, x, y):
+        frame = self.keys(x)
+        frame["outcome"] = np.asarray(y)
+        self.mean = float(np.mean(y))
+        margin = frame.groupby("band")["outcome"].agg(["sum", "count"])
+        self.bands = {band: (row["sum"]+50*self.mean)/(row["count"]+50) for band, row in margin.iterrows()}
+        context = ["country", "source", "band"]
+        self.service = {}
+        for key, group in frame.groupby(context)["outcome"]:
+            self.service[key] = (float(group.sum())+120*self.bands[key[2]])/(len(group)+120)
+        self.timeline = {}
+        for key, group in frame.groupby(context+["period", "weekend"])["outcome"]:
+            self.timeline[key] = (float(group.sum())+250*self.service[key[:3]])/(len(group)+250)
+        return self
+
+    def predict_proba(self, x):
+        p = np.array([self.timeline.get(key, self.service.get(key[:3], self.bands.get(key[2], self.mean)))
+                      for key in self.keys(x).itertuples(index=False, name=None)])
+        return np.column_stack((1-p,p))
 
 
 def logit(p):
@@ -162,20 +193,64 @@ def candidates() -> dict:
     return models
 
 
-def fit_candidate(key, specification, learning, calibration):
+def station_panel(learning, quantiles):
+    counts = learning.groupby(["country", "station"]).size().rename("cases").reset_index()
+    selected = []
+    for country, group in counts.loc[counts["cases"].ge(50)].groupby("country"):
+        order = group.sort_values(["cases", "station"])
+        slots = sorted({int((len(order)-1)*quantile) for quantile in quantiles})
+        for slot in slots:
+            row = order.iloc[slot]
+            selected.append({"country": country, "station": row["station"], "prior_cases": int(row["cases"])})
+    return selected
+
+
+def fit_cold_start(learning, calibration):
+    validation_stations = {row["station"] for row in station_panel(learning, (.33, .67))}
+    other_stations = learning.loc[~learning["station"].isin(validation_stations)]
+    assessment = calibration.loc[calibration["station"].isin(validation_stations)]
+    choice = "reference"
+    validation = None
+    if len(assessment) >= 500 and has_both_outcomes(other_stations) and has_both_outcomes(assessment):
+        y = assessment["missed"]
+        reference = EmpiricalReference().fit(other_stations[FEATURES], other_stations["missed"])
+        context = ContextFrequency().fit(other_stations[FEATURES], other_stations["missed"])
+        p_reference = reference.predict_proba(assessment[FEATURES])[:, 1]
+        p_context = context.predict_proba(assessment[FEATURES])[:, 1]
+        bounds = block_interval(assessment, y, p_context, p_reference)
+        if bounds is not None and bounds[0] > 0:
+            choice = "context"
+        validation = {"n": len(y), "stations": sorted(validation_stations),
+                      "reference_brier": float(brier_score_loss(y,p_reference)),
+                      "context_brier": float(brier_score_loss(y,p_context))}
+    estimator = ContextFrequency() if choice == "context" else EmpiricalReference()
+    estimator.fit(learning[FEATURES], learning["missed"])
+    return {"id": choice, "minimum_support": MIN_STATION_SUPPORT, "validation": validation,
+            "supported_stations": set(learning["station"].value_counts().loc[lambda n: n>=MIN_STATION_SUPPORT].index),
+            "estimator": estimator}
+
+
+def fit_candidate(key, specification, learning, calibration, cold_start=None):
     _, estimator, options = specification
     estimator.fit(learning[FEATURES], learning["missed"], **options)
     fitted = {"estimator": estimator, "calibration": None, "features": FEATURES, "id": key}
     if key != "reference":
         raw = estimator.predict_proba(calibration[FEATURES])[:, 1]
         fitted["calibration"] = LogisticRegression(C=1.0).fit(logit(raw), calibration["missed"])
+        fitted["cold_start"] = cold_start
     return fitted
 
 
 def probabilities(bundle, data):
     raw = bundle["estimator"].predict_proba(data[bundle["features"]])[:, 1]
     platt = bundle["calibration"]
-    return raw if platt is None else platt.predict_proba(logit(raw))[:, 1]
+    result = raw if platt is None else platt.predict_proba(logit(raw))[:, 1]
+    policy = bundle.get("cold_start")
+    if policy:
+        unknown = ~data["station"].isin(policy["supported_stations"])
+        if unknown.any():
+            result[unknown.to_numpy()] = policy["estimator"].predict_proba(data.loc[unknown,bundle["features"]])[:, 1]
+    return result
 
 
 def part_stats(part):
@@ -207,13 +282,16 @@ def compare_refit(champion, training, calibration, evaluation):
         training = training.sample(n=250_000, random_state=42).sort_index()
     specifications = candidates()
     baseline = fit_candidate("reference", specifications["reference"], training, calibration)
-    fitted = baseline if champion == "reference" else fit_candidate(
-        champion, specifications[champion], training, calibration
-    )
+    fitted = baseline
+    policy = None
+    if champion != "reference":
+        policy = fit_cold_start(training, calibration)
+        fitted = fit_candidate(champion, specifications[champion], training, calibration, policy)
     return {"train": part_stats(training), "calibration": part_stats(calibration),
             "evaluation": part_stats(evaluation),
             "model": metrics(evaluation["missed"], probabilities(fitted, evaluation)),
-            "reference": metrics(evaluation["missed"], probabilities(baseline, evaluation))}
+            "reference": metrics(evaluation["missed"], probabilities(baseline, evaluation)),
+            "cold_start": policy["id"] if policy else None}
 
 
 def rolling_evaluation(champion, prefix):
@@ -225,12 +303,7 @@ def rolling_evaluation(champion, prefix):
 
 
 def station_generalization(champion, learning, calibration, test):
-    counts = learning.groupby(["country", "station"]).size().rename("cases").reset_index()
-    chosen = []
-    for country, group in counts.loc[counts["cases"].ge(50)].groupby("country"):
-        order = group.sort_values(["cases", "station"])
-        row = order.iloc[len(order)//2]
-        chosen.append({"country": country, "station": row["station"], "prior_cases": int(row["cases"])})
+    chosen = station_panel(learning, (.25, .5, .75))
     stations = {row["station"] for row in chosen}
     unseen = test.loc[test["station"].isin(stations)].copy()
     learning = learning.loc[~learning["station"].isin(stations)].copy()
@@ -238,7 +311,8 @@ def station_generalization(champion, learning, calibration, test):
     if not all(has_both_outcomes(part) for part in (learning, calibration, unseen)):
         return None
     results = compare_refit(champion, learning, calibration, unseen)
-    results["stations"] = chosen
+    tested = set(unseen["station"])
+    results["stations"] = [station for station in chosen if station["station"] in tested]
     return results
 
 
@@ -259,9 +333,10 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
     bundles={}
     selection_probabilities={}
     with threadpool_limits(limits=2):
+        policy=fit_cold_start(learning, calibration)
         for key,specification in candidates().items():
             print("Fitting",specification[0],len(learning),flush=True)
-            bundles[key]=fit_candidate(key,specification,learning,calibration)
+            bundles[key]=fit_candidate(key,specification,learning,calibration,policy)
             p_sel=probabilities(bundles[key],selection)
             selection_probabilities[key]=p_sel
             results.append({"id":key,"name":specification[0],"selection":metrics(selection["missed"],p_sel)})
@@ -284,7 +359,7 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
     cohorts=[]
     test_cohorts=test.reset_index(drop=True).copy()
     training_support=test_cohorts["station"].map(learning["station"].value_counts()).fillna(0)
-    test_cohorts["support"]=np.select([training_support.eq(0),training_support.lt(500)],
+    test_cohorts["support"]=np.select([training_support.eq(0),training_support.lt(MIN_STATION_SUPPORT)],
                                       ["unseen", "rare"],default="established")
     for field in ("country","source","station","support"):
         for value, ix in test_cohorts.groupby(field).groups.items():
@@ -310,6 +385,7 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
     split={name:part_stats(part) for name,part in zip(split_names,(learning,calibration,selection,test))}
     robustness={"windows": windows, "held_out_stations": held_out,
                 "bootstrap_days": 7 if test["day"].nunique() >= 21 else 1,
+                "cold_start": {key:policy[key] for key in ("id", "minimum_support", "validation")} if champion!="reference" else None,
                 "fixed_thresholds": {
                     key:fixed_threshold(selection_probabilities[key], predictions[key], y_test)
                     for key in dict.fromkeys((champion,"reference"))

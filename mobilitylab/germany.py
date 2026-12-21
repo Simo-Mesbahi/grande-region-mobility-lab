@@ -33,7 +33,7 @@ CHANGE_COLUMNS = [
     "id", "eva", "snapshot_timestamp", "arrival_change_time", "departure_change_time",
 ]
 EXTRACT_VERSION = 1
-REPORT_VERSION = 3
+REPORT_VERSION = 4
 
 
 def local_to_utc(series: pd.Series) -> pd.Series:

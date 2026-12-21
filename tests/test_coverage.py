@@ -3,7 +3,7 @@ import unittest
 import pandas as pd
 
 from mobilitylab.coverage import audit_coverage
-from mobilitylab.evaluate import fixed_threshold, split_temporal, temporal_windows
+from mobilitylab.evaluate import ContextFrequency, fixed_threshold, probabilities, split_temporal, temporal_windows
 from mobilitylab.observations import observed_pairs
 
 
@@ -49,3 +49,26 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(score["threshold"], 0.9)
         self.assertEqual(score["alerts"], 2)
         self.assertEqual(score["caught"], 1)
+
+    def test_context_prior_is_independent_of_station_name(self):
+        context = pd.DataFrame({"station": ["a", "b", "b"], "country": ["DE"]*3, "source": ["DB"]*3,
+                                "hour": [7, 7, 16], "weekday": [1, 1, 5], "margin": [6, 6, 20]})
+        estimator = ContextFrequency().fit(context, pd.Series([1, 0, 0]))
+        known = estimator.predict_proba(context)
+        renamed = estimator.predict_proba(context.assign(station="new"))
+        self.assertListEqual(known.tolist(), renamed.tolist())
+        self.assertTrue(((known > 0) & (known < 1)).all())
+
+    def test_unseen_station_uses_the_validated_fallback(self):
+        class Predictor:
+            def __init__(self, value):
+                self.value = value
+
+            def predict_proba(self, rows):
+                import numpy as np
+                return np.tile([1-self.value,self.value], (len(rows),1))
+
+        data = pd.DataFrame({"station": ["known", "new"]})
+        bundle = {"features": ["station"], "estimator": Predictor(.8), "calibration": None,
+                  "cold_start": {"supported_stations": {"known"}, "estimator": Predictor(.2)}}
+        self.assertEqual(probabilities(bundle,data).tolist(), [.8,.2])
