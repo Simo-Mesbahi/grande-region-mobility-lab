@@ -1,0 +1,23 @@
+{
+  "boundaries": "https://download.data.public.lu/resources/municipalities-in-the-greater-region-2026/20260121-020153/municipalities-gr-2026.geojson",
+  "historical_fr": "https://api.trainnomade.fr/donnees/v1/retards/index.json",
+  "historical_be": "https://opendata.infrabel.be/api/explore/v2.1/catalog/datasets/stiptheid-gegevens-maandelijksebestanden/records",
+  "feeds": [
+    {"id":"lu-atp","label":"ATP Luxembourg","country":"LU","catalog":"https://data.public.lu/api/1/datasets/horaires-et-arrets-des-transport-publics-gtfs/","source":"https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/","license":"CC BY 4.0"},
+    {"id":"be-sncb","label":"SNCB","country":"BE","url":"https://api-management-discovery-production.azure-api.net/api/gtfs/feed/nmbssncb/static","fallback":"https://gtfs.irail.be/nmbs/gtfs/latest.zip","source":"https://data.belgianmobility.io/en/index.html","license":"Belgian Mobility Open Data"},
+    {"id":"be-tec","label":"TEC","country":"BE","url":"https://api-management-discovery-production.azure-api.net/api/gtfs/feed/tec/static","fallback":"https://opendata.tec-wl.be/Current%20GTFS/TEC-GTFS.zip","source":"https://transportdata.be/fr/dataset/tec-gtfs","license":"Belgian Mobility Open Data"},
+    {"id":"fr-sncf","label":"SNCF Voyageurs","country":"FR","url":"https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip","source":"https://transport.data.gouv.fr/datasets/horaires-sncf","license":"ODbL 1.0"},
+    {"id":"fr-fluo54","label":"Fluo 54","country":"FR","catalog":"https://www.data.gouv.fr/api/1/datasets/offre-de-transport-du-reseau-fluo-grand-est-meurthe-et-moselle-54/","source":"https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-fluo-grand-est-meurthe-et-moselle-54","license":"Licence Ouverte"},
+    {"id":"fr-fluo57","label":"Fluo 57","country":"FR","catalog":"https://www.data.gouv.fr/api/1/datasets/offre-de-transport-du-reseau-fluo-grand-est-moselle-57/","source":"https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-fluo-grand-est-moselle-57","license":"Licence Ouverte"},
+    {"id":"fr-tgl","label":"Transports du Grand Longwy","country":"FR","url":"https://static.data.gouv.fr/resources/horaires-theoriques-du-reseau-tgl/20260813-140904/septembre-2026.zip","source":"https://transport.data.gouv.fr/datasets/horaires-theoriques-du-reseau-tgl","license":"Licence du producteur"},
+    {"id":"fr-temob","label":"TeMo’b","country":"FR","catalog":"https://www.data.gouv.fr/api/1/datasets/offre-de-transport-du-reseau-temob-syndicat-mixte-des-transports-urbains-thionville-fensch/","source":"https://transport.data.gouv.fr/datasets/offre-de-transport-du-reseau-temob-syndicat-mixte-des-transports-urbains-thionville-fensch","license":"Licence du producteur"},
+    {"id":"de-gtfs","label":"Horaires Allemagne (gtfs.de)","country":"DE","url":"https://download.gtfs.de/germany/free/latest.zip","source":"https://gtfs.de/en/feeds/de_full/","license":"CC BY 4.0"}
+  ],
+  "hubs": {
+    "BE":["Arlon","Aubange","Bastogne","Gouvy","Libramont-Chevigny","Virton","Habay"],
+    "DE":["Trier","Konz","Merzig","Saarburg","Bitburg"],
+    "FR":["Metz","Thionville","Longwy","Villerupt","Audun-le-Tiche","Nancy"]
+  },
+  "training_hubs_fr":["Metz","Thionville","Nancy","Longwy","Luxembourg","Rodange","Bettembourg","Esch-sur-Alzette","Hagondange","Uckange","Hettange-Grande","Audun-le-Tiche","Volmerange-les-Mines","Arlon","Athus","Sarrebourg","Strasbourg","Forbach","Trier","Wasserbillig","Kleinbettingen","Pagny-sur-Moselle","Pont-à-Mousson"],
+  "training_hubs_be":["Arlon","Athus","Aubange","Gouvy","Libramont","Virton","Marbehan","Habay","Messancy","Halanzy","Neufchâteau","Stockem","Viville","Rodange","Luxembourg","Kleinbettingen","Namur","Marloie","Ottignies","Liège-Guillemins","Verviers-Central"]
+}

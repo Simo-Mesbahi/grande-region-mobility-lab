@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Horaires et fiabilité des correspondances au Luxembourg et dans les communes frontalières.">
+  <meta name="theme-color" content="#14263d">
+  <title>Grande Région Mobility Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Aller au contenu</a>
+  <div class="shell">
+    <aside class="rail">
+      <a class="brand" href="#reseau" aria-label="Grande Région Mobility Lab, réseau">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Grande Région<strong>Mobility Lab</strong></span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="#reseau" data-tab="reseau"><span aria-hidden="true">⌖</span> Réseau</a>
+        <a href="#analyses" data-tab="analyses"><span aria-hidden="true">▥</span> Analyses</a>
+        <a href="#modeles" data-tab="modeles"><span aria-hidden="true">≋</span> Modèles</a>
+        <a href="#simulation" data-tab="simulation"><span aria-hidden="true">▷</span> Simulation</a>
+      </nav>
+      <div class="rail-foot"><span class="indicator"></span> Données ouvertes</div>
+    </aside>
+    <main id="content">
+      <header class="top">
+        <div><p class="eyebrow">LU · BE · FR · DE</p><h1>Mobilité transfrontalière</h1></div>
+        <div id="snapshot" class="snapshot" role="status">Chargement des données…</div>
+      </header>
+      <section id="reseau" class="pane" aria-labelledby="titre-reseau">
+        <div class="metrics" id="network-metrics"></div>
+        <div class="section-grid">
+          <article class="card map-card">
+            <div class="card-header"><div><h2 id="titre-reseau">Réseau et communes</h2><p id="map-caption">Périmètre administratif du SIG Grande Région.</p></div>
+              <label class="sr-only" for="country">Pays</label><select id="country"><option value="">Tous les pays</option><option>LU</option><option>BE</option><option>FR</option><option>DE</option></select>
+            </div>
+            <canvas id="map" role="img" aria-label="Carte du Luxembourg et des communes frontalières"></canvas>
+            <div class="legend"><span><i class="swatch blue"></i> Service recensé</span><span><i class="swatch grey"></i> Service à vérifier</span></div>
+          </article>
+          <article class="card">
+            <div class="card-header"><div><h2>Trajet planifié</h2><p id="schedule-date">Horaires théoriques</p></div></div>
+            <form id="planner">
+              <label for="origin">Commune de départ</label><select id="origin" required></select>
+              <label for="destination">Commune d’arrivée</label><select id="destination" required></select>
+              <label for="departure-time">Heure de départ</label><input id="departure-time" type="time" value="07:00" required>
+              <button type="submit">Calculer l’itinéraire</button>
+            </form>
+            <div id="route-result" class="result" aria-live="polite"></div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header"><div><h2>Couverture par commune</h2><p>La desserte est calculée pour la date de service affichée.</p></div>
+            <label class="sr-only" for="city-search">Chercher une commune</label><input id="city-search" type="search" placeholder="Chercher une commune">
+          </div>
+          <div class="table-wrap scroll"><table><thead><tr><th>Commune</th><th>Pays</th><th>Périmètre</th><th>Desserte</th></tr></thead><tbody id="cities"></tbody></table></div>
+        </article>
+        <article class="card">
+          <div class="card-header"><div><h2>Sources d’horaires</h2><p>Flux intégrés et résultat de la vérification à la date de service.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Opérateur</th><th>Pays du flux</th><th>État</th><th>Trajets élémentaires</th><th>Communes</th></tr></thead><tbody id="feeds"></tbody></table></div>
+        </article>
+      </section>
+      <section id="analyses" class="pane" hidden aria-labelledby="titre-analyses">
+        <div class="metrics" id="eda-metrics"></div>
+        <div class="section-grid">
+          <article class="card">
+            <div class="card-header"><div><h2 id="titre-analyses">Passages constatés</h2><p>Évolution par jour sur les gares retenues.</p></div></div>
+            <canvas id="daily" role="img" aria-label="Nombre de passages constatés par jour"></canvas>
+          </article>
+          <article class="card">
+            <div class="card-header"><div><h2>Marge et risque</h2><p>Part des correspondances irréalisables selon le temps prévu à quai.</p></div></div>
+            <div id="margin" class="bars"></div>
+          </article>
+        </div>
+        <article class="card">
+          <div class="card-header"><div><h2>Risque par jour et heure</h2><p>Survoler ou sélectionner une cellule pour lire son effectif.</p></div></div>
+          <div class="table-wrap"><table class="heat" id="heat"></table></div>
+          <p id="heat-caption" class="heat-caption" aria-live="polite"></p>
+        </article>
+        <article class="card">
+          <div class="card-header"><div><h2>Analyse par gare</h2><p>Retard à l’arrivée au 90e percentile et taux de correspondances irréalisables.</p></div>
+            <label class="sr-only" for="analysis-country">Pays des gares</label><select id="analysis-country"><option value="">Tous les pays</option><option>LU</option><option>BE</option><option>FR</option><option>DE</option></select>
+          </div>
+          <div class="table-wrap scroll"><table><thead><tr><th>Gare</th><th>Pays</th><th>Jours</th><th>Cas</th><th>Retard P90</th><th>Risque observé</th></tr></thead><tbody id="stations"></tbody></table></div>
+        </article>
+      </section>
+      <section id="modeles" class="pane" hidden aria-labelledby="titre-modeles">
+        <article class="card">
+          <div class="card-header"><div><h2 id="titre-modeles">Comparaison des modèles</h2><p>Le score de Brier en validation choisit le modèle. Le test utilise les semaines suivantes.</p></div><div id="champion" class="badge"></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Modèle</th><th>Brier validation ↓</th><th>Brier test ↓</th><th>Précision moyenne ↑</th><th>ROC-AUC ↑</th><th>Cas détectés au budget d’alertes</th></tr></thead><tbody id="models"></tbody></table></div>
+          <p id="model-note" class="note"></p>
+        </article>
+        <div class="section-grid half">
+          <article class="card"><div class="card-header"><div><h2>Précision et rappel</h2><p>Le rappel augmente vers la droite.</p></div></div><canvas id="pr" role="img" aria-label="Courbes précision-rappel des modèles"></canvas><div class="legend" id="model-legend"></div></article>
+          <article class="card"><div class="card-header"><div><h2>Calibration</h2><p>Fréquence observée en fonction de la probabilité annoncée.</p></div></div><canvas id="calibration" role="img" aria-label="Calibration des probabilités du modèle retenu"></canvas></article>
+        </div>
+        <article class="card">
+          <div class="card-header"><div><h2>Périodes d’évaluation</h2><p>Les quatre périodes utilisent des jours de service disjoints.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Utilisation</th><th>Du</th><th>Au</th><th>Jours</th><th>Cas</th><th>Irréalisables</th></tr></thead><tbody id="splits"></tbody></table></div>
+        </article>
+        <article class="card">
+          <div class="card-header"><div><h2>Résultats par pays</h2><p>Effectifs de test et performance observée, par lieu de correspondance.</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>Pays</th><th>Cas de test</th><th>Irréalisables</th><th>Brier modèle</th><th>Brier référence</th><th>Précision moyenne</th></tr></thead><tbody id="cohorts"></tbody></table></div>
+        </article>
+      </section>
+      <section id="simulation" class="pane" hidden aria-labelledby="titre-simulation">
+        <div class="section-grid">
+          <article class="card">
+            <div class="card-header"><div><h2 id="titre-simulation">Simulation de correspondance</h2><p>Rejouer les prédictions historiques du modèle retenu.</p></div></div>
+            <form id="simulation-controls">
+              <label for="sim-station">Gare de correspondance</label><select id="sim-station"></select>
+              <label for="sim-case">Correspondance à rejouer</label><select id="sim-case"></select>
+              <label for="threshold">Seuil d’alerte <output id="threshold-text" for="threshold"></output></label>
+              <input id="threshold" type="range" min="1" max="90" value="20">
+            </form>
+            <p class="note" id="sim-foot">La simulation prend une marge minimale de cinq minutes à la gare.</p>
+          </article>
+          <article class="card scenario" id="scenario" aria-live="polite"></article>
+        </div>
+      </section>
+      <footer id="credits">Sources et limites</footer>
+    </main>
+  </div>
+</body>
+</html>
