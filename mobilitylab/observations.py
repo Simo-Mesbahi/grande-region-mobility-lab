@@ -128,21 +128,25 @@ def be_rows(files: list[dict], hubs: set[str]) -> tuple[pd.DataFrame,dict]:
     return (pd.concat(parts,ignore_index=True) if parts else pd.DataFrame(),audit)
 
 
-def observed_pairs(stops: pd.DataFrame) -> pd.DataFrame:
+def observed_pairs(stops: pd.DataFrame, *, choose_scheduled_first: bool = False) -> pd.DataFrame:
     if stops.empty:
         return pd.DataFrame()
     data = stops.dropna(subset=["day"]).copy()
     data["arr_delay"] = data["arr_delay"].where(data["arr_delay"].between(-900,10800))
     data["dep_delay"] = data["dep_delay"].where(data["dep_delay"].between(-900,10800))
-    data = data.drop_duplicates(["day","source","station","train","arr","dep"])
+    data["run"] = data["run"].fillna(data["train"]) if "run" in data else data["train"]
+    data = data.drop_duplicates(["day","source","station","run","arr","dep"])
     data["origin_key"] = map_stations(data["origin"]).fillna("")
     data["destination_key"] = map_stations(data["destination"]).fillna("")
     rows = []
     for (day, source, station, country), group in data.groupby(["day","source","station","country"]):
         inbound = group.dropna(subset=["arr","arr_delay"])
-        outbound = group.dropna(subset=["dep","dep_delay"]).sort_values("dep")
+        departure_columns = ["dep"] if choose_scheduled_first else ["dep","dep_delay"]
+        ordering = ["dep","run"] if choose_scheduled_first else "dep"
+        outbound = group.dropna(subset=departure_columns).sort_values(ordering)
         if inbound.empty or outbound.empty:
             continue
+        station_identity = station_key(station) if choose_scheduled_first else station
         deps = list(outbound.itertuples(index=False))
         dep_s = np.array([int(row.dep.timestamp()) for row in deps])
         for a in inbound.itertuples(index=False):
@@ -153,16 +157,18 @@ def observed_pairs(stops: pd.DataFrame) -> pd.DataFrame:
             for j in range(left,right):
                 b = deps[j]
                 direction = b.destination_key
-                if b.train==a.train or not direction or direction in used or direction in {a.origin_key,station}:
+                if b.run==a.run or not direction or direction in used or direction in {a.origin_key,station_identity}:
                     continue
                 used.add(direction)
+                if pd.isna(b.dep_delay):
+                    continue
                 actual_arrival = arr_s + float(a.arr_delay)
                 actual_departure = int(dep_s[j]) + float(b.dep_delay)
                 actual_slack = actual_departure - actual_arrival
                 local = a.arr.tz_convert("Europe/Luxembourg")
                 alternate = next((int(dep_s[k]) for k in range(j+1,len(deps))
                                   if deps[k].destination_key==direction
-                                  and deps[k].train!=a.train and
+                                  and deps[k].run!=a.run and
                                   0 < dep_s[k]-dep_s[j] <= 7200),None)
                 rows.append({"day":day,"source":source,"station":station,"country":country,
                              "origin":a.origin_key,"destination":direction,
