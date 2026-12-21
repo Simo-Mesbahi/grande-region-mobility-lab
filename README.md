@@ -16,6 +16,11 @@ d’horaires publiée et une estimation de la marche entre arrêts proches.
 - **Simulation** — prédictions conservées pour des cas du test chronologique,
   seuil d’alerte et comparaison avec l’issue reconstituée.
 
+L’interface s’ouvre en anglais et propose le français, le luxembourgeois,
+l’allemand et le néerlandais de Belgique. Le choix reste enregistré dans le
+navigateur. Le paramètre de lien `lang` permet d’ouvrir un écran dans une langue
+précise, par exemple [le benchmark allemand en français](https://grande-region-mobility-lab.pages.dev/?lang=fr&archives=allemagne#modeles).
+
 ## Reproduire sur CPU
 
 ~~~sh
@@ -23,7 +28,7 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 mkdir -p dist
-cp web/{index.html,styles.css,app.js,router.js,_headers} dist/
+cp -R web/. dist/
 python -m mobilitylab all
 python -m mobilitylab.release dist/data
 python -m http.server 8000 -d dist

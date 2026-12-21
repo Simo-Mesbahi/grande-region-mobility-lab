@@ -2,5 +2,5 @@
   "name": "grande-region-mobility-lab",
   "private": true,
   "type": "module",
-  "scripts": {"test": "node --test tests/router.test.js"}
+  "scripts": {"test": "node --test"}
 }
