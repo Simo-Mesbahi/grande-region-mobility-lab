@@ -10,6 +10,7 @@ from urllib.error import URLError
 
 import pandas as pd
 
+from .coverage import audit_coverage
 from .evaluate import train
 from .geography import Geography
 from .observations import be_rows, eda, fr_rows, observed_pairs, valid_hubs
@@ -32,9 +33,15 @@ def model_run(output: Path, geo: Geography, days: int, months: int) -> None:
         for day,counts in source.items():
             audit.setdefault(day,Counter()).update(counts)
     observed=pd.concat([part_fr,part_be],ignore_index=True)
-    pairs=observed_pairs(observed)
+    candidates=observed_pairs(observed,keep_unlabelled=True)
+    if candidates.empty:
+        raise ValueError("No planned train transfers in the downloaded inputs")
+    coverage=audit_coverage(candidates)
+    pairs=candidates.dropna(subset=["missed"]).copy()
+    del candidates
     if pairs.empty:
         raise ValueError("No verifiable train transfers in the downloaded inputs")
+    pairs["missed"]=pairs["missed"].astype("int8")
     features=eda(observed,pairs,audit)
     artifact=CACHE/"models"/"champion.joblib"
     print("Training on",len(pairs),"reconstructed transfer candidates",flush=True)
@@ -42,7 +49,7 @@ def model_run(output: Path, geo: Geography, days: int, months: int) -> None:
     version=sha(artifact)
     payload={
         "schema":1,"updated_at":datetime.now(timezone.utc).isoformat(),
-        "eda":features,"benchmark":benchmark,"model_sha256":version,
+        "eda":features,"coverage":coverage,"benchmark":benchmark,"model_sha256":version,
         "inputs":[
             {"id":"train-nomade","label":"Train Nomade d’après SNCF Voyageurs",
              "url":"https://www.data.gouv.fr/datasets/retards-observes-des-trains-sncf-train-par-train-et-arret-par-arret",
@@ -68,11 +75,11 @@ def main() -> None:
     parser.add_argument("--out",type=Path,default=Path("dist/data"))
     parser.add_argument("--service-date",type=date.fromisoformat,
                         default=datetime.now(ZoneInfo("Europe/Luxembourg")).date())
-    parser.add_argument("--days",type=int,default=59)
-    parser.add_argument("--months",type=int,default=2)
+    parser.add_argument("--days",type=int,default=120)
+    parser.add_argument("--months",type=int,default=8)
     args=parser.parse_args()
-    if not 1<=args.days<=120 or not 1<=args.months<=4:
-        parser.error("Use 1–120 daily SNCF files and 1–4 Infrabel editions")
+    if not 1<=args.days<=180 or not 1<=args.months<=12:
+        parser.error("Use 1–180 daily SNCF files and 1–12 Infrabel editions")
     geo=Geography()
     if args.stage in {"network","all"}:
         feeds=fetch_feeds()

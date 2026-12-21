@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from datetime import date, timedelta
 from pathlib import Path
 
 import joblib
@@ -23,17 +24,39 @@ BANDS=np.array([5,8,12,18,25,41])
 ALERT_FRACTION=.10
 
 
-def split_temporal(data: pd.DataFrame) -> list[pd.DataFrame]:
+def has_both_outcomes(part: pd.DataFrame) -> bool:
+    counts = part["missed"].value_counts()
+    return min(counts.get(0, 0), counts.get(1, 0)) >= 8
+
+
+def calendar_window(data: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
+    return data.loc[data["day"].ge(start.isoformat()) & data["day"].lt(end.isoformat())].copy()
+
+
+def split_temporal(data: pd.DataFrame, protocol: str = "regional") -> list[pd.DataFrame]:
     common_end=data.groupby("source")["day"].max().min()
     days=sorted(data.loc[data["day"]<=common_end,"day"].unique())
     if len(days)<20:
         raise ValueError(f"{len(days)} service days; need at least 20 for chronological evaluation")
+    last = date.fromisoformat(data["day"].max())
+    common = date.fromisoformat(common_end)
+    test_start = min(last-timedelta(days=27), common-timedelta(days=9))
+    selection_start = test_start-timedelta(days=14 if protocol == "germany" else 6)
+    calibration_start = selection_start-timedelta(days=14 if protocol == "germany" else 9)
+    expanded = [
+        data.loc[data["day"].lt(calibration_start.isoformat())].copy(),
+        calendar_window(data, calibration_start, selection_start),
+        calendar_window(data, selection_start, test_start),
+        data.loc[data["day"].ge(test_start.isoformat())].copy(),
+    ]
+    if (expanded[0]["day"].nunique() >= 30 and expanded[-1]["day"].nunique() >= 20
+            and all(has_both_outcomes(part) for part in expanded)):
+        return expanded
     a,b,c=(int(len(days)*x) for x in (.60,.74,.85))
     parts=[data.loc[data["day"].isin(ix)].copy() for ix in
            (days[:a],days[a:b],days[b:c],sorted(data.loc[data["day"]>=days[c],"day"].unique()))]
     for part in parts:
-        counts=part["missed"].value_counts()
-        if min(counts.get(0,0),counts.get(1,0))<8:
+        if not has_both_outcomes(part):
             raise ValueError("A chronological split lacks both outcome classes")
     return parts
 
@@ -99,65 +122,172 @@ def block_interval(test,y,p,reference):
     if len(per_day)<4:
         return None
     rng=np.random.default_rng(42)
-    batches=rng.integers(0,len(per_day),size=(700,len(per_day)))
+    width = 7 if len(per_day) >= 21 else 1
+    blocks = rng.integers(0, len(per_day)-width+1, size=(1000, math.ceil(len(per_day)/width)))
+    batches = (blocks[:, :, None] + np.arange(width)).reshape(1000, -1)[:, :len(per_day)]
     deltas=per_day["sum"].to_numpy()[batches].sum(axis=1)/per_day["count"].to_numpy()[batches].sum(axis=1)
     return [float(v) for v in np.quantile(deltas,[.025,.975])]
 
 
-def train(data: pd.DataFrame, artifact: Path) -> dict:
-    learning,calibration,selection,test=split_temporal(data)
+def candidates() -> dict:
     one_hot=ColumnTransformer([("num",StandardScaler(),NUMERIC),
                                ("cat",OneHotEncoder(handle_unknown="ignore",min_frequency=6),CATEGORICAL)])
-    ordinal=ColumnTransformer([("num","passthrough",NUMERIC),
-                               ("cat",OrdinalEncoder(handle_unknown="use_encoded_value",unknown_value=-1,
-                                                     max_categories=127),CATEGORICAL)])
-    candidates={
-        "reference":("Fréquences historiques",EmpiricalReference()),
-        "logistic":("Régression logistique",make_pipeline(one_hot,LogisticRegression(C=.7,max_iter=400))),
+
+    def ordinal():
+        return ColumnTransformer([("num", "passthrough", NUMERIC),
+            ("cat", OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1,
+                                   max_categories=127), CATEGORICAL)])
+
+    models={
+        "reference":("Fréquences historiques",EmpiricalReference(),{}),
+        "logistic":("Régression logistique",make_pipeline(one_hot,LogisticRegression(C=.7,max_iter=350)),{}),
         "gradient":("Gradient boosting histogramme",make_pipeline(
-            ordinal,HistGradientBoostingClassifier(max_iter=150,max_leaf_nodes=18,min_samples_leaf=35,
+            ordinal(),HistGradientBoostingClassifier(max_iter=150,max_leaf_nodes=18,min_samples_leaf=35,
                                                     learning_rate=.055,l2_regularization=2,random_state=42,
-                                                    early_stopping=False))),
+                                                    early_stopping=False)),{}),
     }
     try:
         from lightgbm import LGBMClassifier
     except ImportError:
         pass
     else:
-        candidates["lightgbm"]=("LightGBM",make_pipeline(
-            ordinal,LGBMClassifier(n_estimators=180,num_leaves=19,learning_rate=.045,
-                                   reg_lambda=2,min_child_samples=35,random_state=42,n_jobs=2,verbosity=-1)))
+        models["lightgbm"]=("LightGBM",make_pipeline(
+            ordinal(),LGBMClassifier(n_estimators=180,num_leaves=19,learning_rate=.045,
+                                     reg_lambda=2,min_child_samples=35,random_state=42,n_jobs=2,verbosity=-1)),{})
+        models["lightgbm_native"]=("LightGBM catégoriel",make_pipeline(
+            ordinal(), LGBMClassifier(n_estimators=260, num_leaves=31, learning_rate=.045,
+                                      reg_lambda=4, min_child_samples=55, cat_smooth=18,
+                                      random_state=42, n_jobs=2, verbosity=-1)),
+            {"lgbmclassifier__categorical_feature": list(range(len(NUMERIC), len(FEATURES)))})
+    return models
+
+
+def fit_candidate(key, specification, learning, calibration):
+    _, estimator, options = specification
+    estimator.fit(learning[FEATURES], learning["missed"], **options)
+    fitted = {"estimator": estimator, "calibration": None, "features": FEATURES, "id": key}
+    if key != "reference":
+        raw = estimator.predict_proba(calibration[FEATURES])[:, 1]
+        fitted["calibration"] = LogisticRegression(C=1.0).fit(logit(raw), calibration["missed"])
+    return fitted
+
+
+def probabilities(bundle, data):
+    raw = bundle["estimator"].predict_proba(data[bundle["features"]])[:, 1]
+    platt = bundle["calibration"]
+    return raw if platt is None else platt.predict_proba(logit(raw))[:, 1]
+
+
+def part_stats(part):
+    return {"from": part["day"].min(), "to": part["day"].max(), "n": len(part),
+            "missed": int(part["missed"].sum()), "days": int(part["day"].nunique()),
+            "sources": {str(key): int(count) for key, count in part["source"].value_counts().items()}}
+
+
+def temporal_windows(prefix: pd.DataFrame, count: int = 5):
+    """Use disjoint retrospective blocks with strictly earlier fit and calibration windows."""
+    if prefix.empty:
+        return
+    end = date.fromisoformat(prefix["day"].max()) + timedelta(days=1)
+    for offset in reversed(range(count)):
+        stop = end - timedelta(days=28*offset)
+        start = stop - timedelta(days=28)
+        calibration_start = start - timedelta(days=14)
+        training = prefix.loc[prefix["day"].lt(calibration_start.isoformat())].copy()
+        calibration = calendar_window(prefix, calibration_start, start)
+        evaluation = calendar_window(prefix, start, stop)
+        if (training["day"].nunique() >= 28 and calibration["day"].nunique() >= 8
+                and evaluation["day"].nunique() >= 14
+                and all(has_both_outcomes(part) for part in (training, calibration, evaluation))):
+            yield training, calibration, evaluation
+
+
+def compare_refit(champion, training, calibration, evaluation):
+    if len(training) > 250_000:
+        training = training.sample(n=250_000, random_state=42).sort_index()
+    specifications = candidates()
+    baseline = fit_candidate("reference", specifications["reference"], training, calibration)
+    fitted = baseline if champion == "reference" else fit_candidate(
+        champion, specifications[champion], training, calibration
+    )
+    return {"train": part_stats(training), "calibration": part_stats(calibration),
+            "evaluation": part_stats(evaluation),
+            "model": metrics(evaluation["missed"], probabilities(fitted, evaluation)),
+            "reference": metrics(evaluation["missed"], probabilities(baseline, evaluation))}
+
+
+def rolling_evaluation(champion, prefix):
+    windows = []
+    for training, calibration, evaluation in temporal_windows(prefix):
+        print("Walk-forward", evaluation["day"].min(), evaluation["day"].max(), len(evaluation), flush=True)
+        windows.append(compare_refit(champion, training, calibration, evaluation))
+    return windows
+
+
+def station_generalization(champion, learning, calibration, test):
+    counts = learning.groupby(["country", "station"]).size().rename("cases").reset_index()
+    chosen = []
+    for country, group in counts.loc[counts["cases"].ge(50)].groupby("country"):
+        order = group.sort_values(["cases", "station"])
+        row = order.iloc[len(order)//2]
+        chosen.append({"country": country, "station": row["station"], "prior_cases": int(row["cases"])})
+    stations = {row["station"] for row in chosen}
+    unseen = test.loc[test["station"].isin(stations)].copy()
+    learning = learning.loc[~learning["station"].isin(stations)].copy()
+    calibration = calibration.loc[~calibration["station"].isin(stations)].copy()
+    if not all(has_both_outcomes(part) for part in (learning, calibration, unseen)):
+        return None
+    results = compare_refit(champion, learning, calibration, unseen)
+    results["stations"] = chosen
+    return results
+
+
+def fixed_threshold(selection, evaluation, outcomes):
+    threshold = float(np.quantile(selection, 1-ALERT_FRACTION, method="higher"))
+    alerted = np.asarray(evaluation, dtype=float) >= threshold
+    alerts = int(alerted.sum())
+    y = np.asarray(outcomes, dtype=int)
+    caught = int(y[alerted].sum())
+    return {"threshold": threshold, "alerts": alerts, "alert_rate": alerts/len(y), "caught": caught,
+            "recall": caught/int(y.sum()) if y.sum() else None, "precision": caught/alerts if alerts else None}
+
+
+def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dict:
+    learning,calibration,selection,test=split_temporal(data, protocol)
     results=[]
     predictions={}
     bundles={}
+    selection_probabilities={}
     with threadpool_limits(limits=2):
-        for key,(name,model) in candidates.items():
-            print("Fitting",name,len(learning),flush=True)
-            model.fit(learning[FEATURES],learning["missed"])
-            platt=None
-            if key!="reference":
-                platt=LogisticRegression(C=1.0)
-                platt.fit(logit(model.predict_proba(calibration[FEATURES])[:,1]),calibration["missed"])
-            def probabilities(part):
-                raw=model.predict_proba(part[FEATURES])[:,1]
-                return raw if platt is None else platt.predict_proba(logit(raw))[:,1]
-            p_sel=probabilities(selection)
-            p_test=probabilities(test)
+        for key,specification in candidates().items():
+            print("Fitting",specification[0],len(learning),flush=True)
+            bundles[key]=fit_candidate(key,specification,learning,calibration)
+            p_sel=probabilities(bundles[key],selection)
+            selection_probabilities[key]=p_sel
+            results.append({"id":key,"name":specification[0],"selection":metrics(selection["missed"],p_sel)})
+        best=min(results,key=lambda m:(m["selection"]["brier"],-m["selection"]["ap"]))
+        champion=best["id"]
+        for candidate in results:
+            key=candidate["id"]
+            p_test=probabilities(bundles[key], test)
             predictions[key]=p_test
-            bundles[key]={"estimator":model,"calibration":platt,"features":FEATURES,"id":key}
-            results.append({"id":key,"name":name,"selection":metrics(selection["missed"],p_sel),
-                            "test":metrics(test["missed"],p_test),"curve":curve(test["missed"],p_test),
-                            "calibration":reliability(test["missed"],p_test)})
-    best=min(results,key=lambda m:(m["selection"]["brier"],-m["selection"]["ap"]))
-    champion=best["id"]
+            candidate.update({"test":metrics(test["missed"],p_test),"curve":curve(test["missed"],p_test),
+                              "calibration":reliability(test["missed"],p_test)})
+        prefix=data.loc[data["day"].lt(test["day"].min())]
+        windows=rolling_evaluation(champion, prefix)
+        held_out=station_generalization(champion, learning, calibration, test)
     y_test=test["missed"]
     p=predictions[champion]
     reference=predictions["reference"]
     artifact.parent.mkdir(parents=True,exist_ok=True)
     joblib.dump(bundles[champion],artifact,compress=3)
     cohorts=[]
-    for field in ("country","source","station"):
-        for value, ix in test.reset_index(drop=True).groupby(field).groups.items():
+    test_cohorts=test.reset_index(drop=True).copy()
+    training_support=test_cohorts["station"].map(learning["station"].value_counts()).fillna(0)
+    test_cohorts["support"]=np.select([training_support.eq(0),training_support.lt(500)],
+                                      ["unseen", "rare"],default="established")
+    for field in ("country","source","station","support"):
+        for value, ix in test_cohorts.groupby(field).groups.items():
             mask=np.asarray(ix,dtype=int)
             cohorts.append({"dimension":field,"name":str(value),
                             **metrics(y_test.iloc[mask],p[mask]),
@@ -177,10 +307,15 @@ def train(data: pd.DataFrame, artifact: Path) -> dict:
     scenarios=[{k:(None if pd.isna(row[k]) else row[k]) for k in case_keys}
                for row in sorted(chosen,key=lambda r:(r["station"],r["day"]))[:180]]
     split_names=["train","calibration","selection","test"]
-    split={name:{"from":part["day"].min(),"to":part["day"].max(),"n":len(part),
-                 "missed":int(part["missed"].sum()),"days":int(part["day"].nunique())}
-           for name,part in zip(split_names,(learning,calibration,selection,test))}
+    split={name:part_stats(part) for name,part in zip(split_names,(learning,calibration,selection,test))}
+    robustness={"windows": windows, "held_out_stations": held_out,
+                "bootstrap_days": 7 if test["day"].nunique() >= 21 else 1,
+                "fixed_thresholds": {
+                    key:fixed_threshold(selection_probabilities[key], predictions[key], y_test)
+                    for key in dict.fromkeys((champion,"reference"))
+                }}
     return {"status":"evaluated","champion":champion,"champion_name":best["name"],
             "models":results,"cohorts":cohorts,"splits":split,"scenarios":scenarios,
             "delta_brier_ci":block_interval(test,y_test,p,reference),
+            "robustness":robustness,
             "alert_budget":ALERT_FRACTION,"minimum_transfer_minutes":5}

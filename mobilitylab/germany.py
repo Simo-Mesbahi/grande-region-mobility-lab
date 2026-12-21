@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from .coverage import audit_coverage
 from .evaluate import train
 from .geography import Geography, normalize
 from .observations import eda, observed_pairs, station_key, stats_by_day
@@ -32,7 +33,7 @@ CHANGE_COLUMNS = [
     "id", "eva", "snapshot_timestamp", "arrival_change_time", "departure_change_time",
 ]
 EXTRACT_VERSION = 1
-REPORT_VERSION = 2
+REPORT_VERSION = 3
 
 
 def local_to_utc(series: pd.Series) -> pd.Series:
@@ -41,7 +42,7 @@ def local_to_utc(series: pd.Series) -> pd.Series:
     ).dt.tz_convert("UTC")
 
 
-def source_index() -> list[dict]:
+def source_index(count: int = 8) -> list[dict]:
     def indexed(folder: str) -> dict:
         index = download(CATALOG + folder, CACHE / "db" / f"{folder}.json",
                          ttl=3600, max_bytes=2_000_000)
@@ -58,7 +59,7 @@ def source_index() -> list[dict]:
 
     plans = indexed(PLAN_FOLDER)
     changes = indexed(CHANGE_FOLDER)
-    months = sorted(plans.keys() & changes.keys())[-2:]
+    months = sorted(plans.keys() & changes.keys())[-count:]
     if len(months) < 2:
         raise ValueError("Two archived monthly editions are required for chronological testing")
     return [{"month": month, "plan": plans[month], "change": changes[month]} for month in months]
@@ -155,6 +156,8 @@ def prepare_month(entry: dict, stations: dict, scope_hash: str, boundary_hash: s
     temporary = cached.with_suffix(".tmp")
     plan.to_parquet(temporary, index=False)
     temporary.replace(cached)
+    plan_path.unlink(missing_ok=True)
+    change_path.unlink(missing_ok=True)
     print("Regional German edition", entry["month"], len(plan), "stops", flush=True)
     return plan
 
@@ -193,9 +196,9 @@ def usable_archive(stops: pd.DataFrame, stations: dict, months: set[str]) -> tup
                  "arr", "dep", "arr_delay", "dep_delay"]], audit, evidence
 
 
-def build(output: Path, previous: Path | None, rebuild: bool) -> None:
+def build(output: Path, previous: Path | None, rebuild: bool, month_count: int = 8) -> None:
     geo = Geography()
-    entries = source_index()
+    entries = source_index(month_count)
     stations, station_hash = regional_stations(geo)
     scope_hash = hashlib.sha256(json.dumps(stations, sort_keys=True).encode()).hexdigest()
     fingerprint = hashlib.sha256(json.dumps(
@@ -214,17 +217,21 @@ def build(output: Path, previous: Path | None, rebuild: bool) -> None:
     parts = [prepare_month(entry, stations, scope_hash, geo.version) for entry in entries]
     months = {entry["month"] for entry in entries}
     observed, audit, evidence = usable_archive(pd.concat(parts, ignore_index=True), stations, months)
-    pairs = observed_pairs(observed, choose_scheduled_first=True)
+    candidates = observed_pairs(observed, keep_unlabelled=True)
+    if candidates.empty:
+        raise ValueError("No planned German transfers in the archive")
+    coverage = audit_coverage(candidates)
+    pairs = candidates.dropna(subset=["missed"]).copy()
+    del candidates
     if pairs.empty:
         raise ValueError("No German transfer has both required post-event archived revisions")
-    planned = observed.assign(arr_delay=0.0, dep_delay=0.0)
-    planned_pairs = observed_pairs(planned, choose_scheduled_first=True)
-    evidence.update({"planned_pairs": len(planned_pairs), "eligible_pairs": len(pairs),
+    pairs["missed"] = pairs["missed"].astype("int8")
+    evidence.update({"planned_pairs": coverage["planned"], "eligible_pairs": len(pairs),
                      "stations_in_catalog": len(stations), "tested_scope": "DE"})
     features = eda(observed, pairs, audit)
     artifact = CACHE / "german-model" / "champion.joblib"
     print("German archive evidence", evidence, flush=True)
-    benchmark = train(pairs, artifact)
+    benchmark = train(pairs, artifact, protocol="germany")
     if benchmark.get("status") != "evaluated":
         raise ValueError("The German benchmark did not meet the minimum chronological evaluation requirements")
     inputs = [
@@ -240,7 +247,8 @@ def build(output: Path, previous: Path | None, rebuild: bool) -> None:
     report = {
         "schema": 1, "updated_at": datetime.now(timezone.utc).isoformat(), "evidence_level": "post_event_archive",
         "source_fingerprint": fingerprint, "model_sha256": sha(artifact), "inputs": inputs,
-        "eda": features, "benchmark": benchmark, "evidence": evidence, "station_labels": station_labels,
+        "eda": features, "coverage": coverage, "benchmark": benchmark, "evidence": evidence,
+        "station_labels": station_labels,
     }
     atomic_json(artifact.parent / "provenance.json", {"sources": entries, "station_sha256": station_hash,
                                                     "geometry_sha256": geo.version,
@@ -255,8 +263,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("dist/data"))
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--rebuild", action="store_true")
+    parser.add_argument("--months", type=int, default=8, choices=range(2, 13))
     args = parser.parse_args()
-    build(args.out, args.previous, args.rebuild)
+    build(args.out, args.previous, args.rebuild, args.months)
 
 
 if __name__ == "__main__":

@@ -77,11 +77,11 @@ def fr_rows(files: list[dict], hubs: set[str]) -> tuple[pd.DataFrame,dict]:
             flags = x["passage_constate"].eq("oui")
             cancelled = x["train_supprime"].eq("oui") | x["arret_supprime"].eq("oui")
             stats_by_day(x, flags & ~cancelled, cancelled, audit)
-            x = x.loc[flags & ~cancelled].copy()
+            x = x.loc[~cancelled].copy()
             x["arr"] = pd.to_datetime(x["arrivee_prevue"],utc=True,format="ISO8601",errors="coerce")
             x["dep"] = pd.to_datetime(x["depart_prevu"],utc=True,format="ISO8601",errors="coerce")
-            x["arr_delay"] = pd.to_numeric(x["retard_arrivee_s"],errors="coerce")
-            x["dep_delay"] = pd.to_numeric(x["retard_depart_s"],errors="coerce")
+            x["arr_delay"] = pd.to_numeric(x["retard_arrivee_s"],errors="coerce").where(flags)
+            x["dep_delay"] = pd.to_numeric(x["retard_depart_s"],errors="coerce").where(flags)
             x["source"] = "Train Nomade · SNCF"
             parts.append(x[["day","source","station","country","train","origin","destination","arr","dep","arr_delay","dep_delay"]])
     return (pd.concat(parts,ignore_index=True) if parts else pd.DataFrame(),audit)
@@ -128,7 +128,8 @@ def be_rows(files: list[dict], hubs: set[str]) -> tuple[pd.DataFrame,dict]:
     return (pd.concat(parts,ignore_index=True) if parts else pd.DataFrame(),audit)
 
 
-def observed_pairs(stops: pd.DataFrame, *, choose_scheduled_first: bool = False) -> pd.DataFrame:
+def observed_pairs(stops: pd.DataFrame, *, choose_scheduled_first: bool = False,
+                   keep_unlabelled: bool = False) -> pd.DataFrame:
     if stops.empty:
         return pd.DataFrame()
     data = stops.dropna(subset=["day"]).copy()
@@ -139,18 +140,23 @@ def observed_pairs(stops: pd.DataFrame, *, choose_scheduled_first: bool = False)
     data["origin_key"] = map_stations(data["origin"]).fillna("")
     data["destination_key"] = map_stations(data["destination"]).fillna("")
     rows = []
+    scheduled_first = choose_scheduled_first or keep_unlabelled
+    arrival_columns = ["arr"] if keep_unlabelled else ["arr", "arr_delay"]
+    departure_columns = ["dep"] if scheduled_first else ["dep", "dep_delay"]
+    ordering = ["dep", "run"] if scheduled_first else "dep"
     for (day, source, station, country), group in data.groupby(["day","source","station","country"]):
-        inbound = group.dropna(subset=["arr","arr_delay"])
-        departure_columns = ["dep"] if choose_scheduled_first else ["dep","dep_delay"]
-        ordering = ["dep","run"] if choose_scheduled_first else "dep"
+        inbound = group.dropna(subset=arrival_columns)
         outbound = group.dropna(subset=departure_columns).sort_values(ordering)
         if inbound.empty or outbound.empty:
             continue
-        station_identity = station_key(station) if choose_scheduled_first else station
+        station_identity = station_key(station) if scheduled_first else station
         deps = list(outbound.itertuples(index=False))
         dep_s = np.array([int(row.dep.timestamp()) for row in deps])
         for a in inbound.itertuples(index=False):
             arr_s = int(a.arr.timestamp())
+            local = a.arr.tz_convert("Europe/Luxembourg")
+            arrival_text = local.isoformat()
+            incoming_known = pd.notna(a.arr_delay)
             left,right = np.searchsorted(dep_s,[arr_s+MIN_TRANSFER_S,arr_s+MAX_TRANSFER_S],side="left")
             # Evaluate the first usable scheduled departure for each distinct direction.
             used = set()
@@ -160,25 +166,26 @@ def observed_pairs(stops: pd.DataFrame, *, choose_scheduled_first: bool = False)
                 if b.run==a.run or not direction or direction in used or direction in {a.origin_key,station_identity}:
                     continue
                 used.add(direction)
-                if pd.isna(b.dep_delay):
+                outgoing_known = pd.notna(b.dep_delay)
+                labelled = incoming_known and outgoing_known
+                if not labelled and not keep_unlabelled:
                     continue
-                actual_arrival = arr_s + float(a.arr_delay)
-                actual_departure = int(dep_s[j]) + float(b.dep_delay)
-                actual_slack = actual_departure - actual_arrival
-                local = a.arr.tz_convert("Europe/Luxembourg")
-                alternate = next((int(dep_s[k]) for k in range(j+1,len(deps))
+                actual_slack = (int(dep_s[j])-arr_s+float(b.dep_delay)-float(a.arr_delay)) if labelled else None
+                end = np.searchsorted(dep_s,dep_s[j]+7200,side="right")
+                alternate = next((int(dep_s[k]) for k in range(j+1,end)
                                   if deps[k].destination_key==direction
                                   and deps[k].run!=a.run and
-                                  0 < dep_s[k]-dep_s[j] <= 7200),None)
+                                  dep_s[k]>dep_s[j]),None)
                 rows.append({"day":day,"source":source,"station":station,"country":country,
                              "origin":a.origin_key,"destination":direction,
-                             "arr_train":a.train,"dep_train":b.train,"arrival":local.isoformat(),
+                             "arr_train":a.train,"dep_train":b.train,"arrival":arrival_text,
                              "departure":b.dep.tz_convert("Europe/Luxembourg").isoformat(),
                              "hour":local.hour,"weekday":local.weekday(),
-                             "margin":(dep_s[j]-arr_s)/60,"actual_margin":actual_slack/60,
-                             "inbound_delay":float(a.arr_delay)/60,"outbound_delay":float(b.dep_delay)/60,
+                             "margin":(dep_s[j]-arr_s)/60,"actual_margin":None if actual_slack is None else actual_slack/60,
+                             "inbound_delay":float(a.arr_delay)/60 if incoming_known else None,
+                             "outbound_delay":float(b.dep_delay)/60 if outgoing_known else None,
                              "fallback_minutes":None if alternate is None else int((alternate-dep_s[j])/60),
-                             "missed":int(actual_slack<MIN_TRANSFER_S)})
+                             "missed":None if actual_slack is None else int(actual_slack<MIN_TRANSFER_S)})
     return pd.DataFrame(rows)
 
 

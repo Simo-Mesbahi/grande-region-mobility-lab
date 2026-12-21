@@ -3,6 +3,17 @@ on:
   schedule:
     - cron: '23 04 * * *'
     - cron: '53 02 * * 0'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/mobility.yml'
+      - 'conf/sources.json'
+      - 'mobilitylab/__main__.py'
+      - 'mobilitylab/coverage.py'
+      - 'mobilitylab/evaluate.py'
+      - 'mobilitylab/observations.py'
+      - 'mobilitylab/sources.py'
+      - 'requirements.txt'
   workflow_dispatch:
     inputs:
       retrain:
@@ -37,7 +48,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: npm test
       - name: Restaurer le cache des observations d’entraînement
-        if: inputs.retrain || github.event.schedule == '53 02 * * 0'
+        if: inputs.retrain || github.event_name == 'push' || github.event.schedule == '53 02 * * 0'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
         with:
           path: |
@@ -48,7 +59,7 @@ jobs:
           restore-keys: mobility-open-data-v1-
       - name: Préparer le réseau et éventuellement réentraîner
         env:
-          REQUESTED_TRAINING: ${{ inputs.retrain }}
+          REQUESTED_TRAINING: ${{ inputs.retrain || github.event_name == 'push' }}
           CRON_EXPRESSION: ${{ github.event.schedule }}
         run: |
           set -euo pipefail
