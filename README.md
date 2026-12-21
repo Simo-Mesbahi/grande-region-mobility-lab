@@ -11,9 +11,9 @@ d’horaires publiée et une estimation de la marche entre arrêts proches.
 - **Réseau** — carte, audit de couverture par commune et calcul d’itinéraires.
 - **Données** — sources et licences, périodes publiées, effectifs reconstitués par source, volumes réels d’entraînement, de calibration, de sélection et de test, variables et définition de la cible. La vue se met à jour avec les rapports de benchmark publiés.
 - **Analyses** — séries journalières, distribution du risque, carte de chaleur
-  horaire et percentiles de retard par gare.
+  horaire, percentiles de retard par gare et audit de couverture avec bornes de risque par cohorte.
 - **Modèles** — résultats des références et des modèles calibrés, courbes
-  précision-rappel, fiabilité des probabilités et résultats par pays.
+  précision-rappel, fiabilité des probabilités, validation glissante et tests sur des gares inédites.
 - **Simulation** — prédictions conservées pour des cas du test chronologique,
   seuil d’alerte et comparaison avec l’issue reconstituée.
 
@@ -64,17 +64,33 @@ disponibles déterminent les possibilités de validation par pays.
 Une correspondance est réputée irréalisable quand les horaires constatés
 laissent moins de cinq minutes de transfert. La reconstruction utilise des
 paires de trains distinctes à la même gare, avec un départ prévu entre cinq et
-quarante minutes après l’arrivée. Les annulations SNCF figurent dans les
-comptages de qualité et sont écartées du modèle d’échec horaire. L’issue
-reconstituée repose sur les trains et l’hypothèse de transfert. Les validations
-précisent la période et les effectifs de test.
+quarante minutes après l’arrivée. Elle retient le premier départ planifié par
+destination avant de vérifier les mesures. Les issues indéterminées restent dans
+le dénominateur de couverture, avec des comptages par source, mois, gare, heure
+et marge prévue. Les bornes de risque traitent toutes ces issues comme
+réalisables pour la borne basse et irréalisables pour la borne haute. Les
+annulations connues du flux sont écartées du calcul de marge horaire.
 
 Le modèle emploie la marge planifiée, la gare, l’heure, le jour et le contexte
-de desserte. Aucune valeur de retard final n’entre dans les variables du
-modèle. La sélection minimise le score de Brier en validation, après
-calibration sur une période distincte. La précision moyenne, le Brier, le
-rappel à budget fixe et un intervalle par rééchantillonnage des jours sont
-calculés sur le test. Le simulateur rejoue ces probabilités historiques.
+de desserte. La sélection minimise le score de Brier en validation, après
+calibration sur une période distincte. Le test final utilise des dates ultérieures
+et mesure la précision moyenne, le Brier, le rappel à budget fixe et un
+intervalle par rééchantillonnage de blocs de dates. Les seuils estimés lors de la
+sélection sont également évalués tels quels sur le test final.
+
+L’historique régional utilise les huit dernières éditions Infrabel disponibles et
+jusqu’à 120 fichiers quotidiens Train Nomade. Les fenêtres glissantes réentraînent
+la recette sélectionnée et la référence sur des dates antérieures aux périodes
+évaluées. Les rapports donnent le nombre de cas par source pour chaque période.
+Un panneau spatial retient jusqu’à trois gares par pays aux quartiles de volume
+du seul jeu d’entraînement. Les modèles sont réajustés sur les autres gares avant
+d’évaluer le panneau. Sous 500 exemples par gare, le modèle utilise les fréquences
+historiques ou les fréquences par contexte horaire. Le choix de ce repli dépend
+d’une validation antérieure sur un autre panneau de gares mises de côté.
+La fonction `mobilitylab.evaluate.probabilities` applique la calibration et
+la stratégie de repli des modèles sérialisés. Le simulateur rejoue les scores
+du test chronologique.
+
 Les horaires archivés peuvent refléter des adaptations mises en place le
 jour même. Un modèle à horizon temps réel nécessitera des instantanés
 horodatés capturés avant la décision.
@@ -86,6 +102,8 @@ du périmètre. Les coordonnées du [catalogue IRIS](https://github.com/derf/Tra
 sont croisées avec les polygones du SIG Grande Région. Les archives mensuelles
 [Deutsche Bahn Timetables collectées par Piet Brömmel](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
 fournissent les horaires et les révisions, sous licence CC BY 4.0.
+Le benchmark prend par défaut les huit dernières éditions mensuelles communes
+aux deux types de fichiers. Le cache conserve les extractions géographiques.
 
 La reconstruction retient la dernière révision explicite de chaque arrivée et
 de chaque départ quand sa collecte est horodatée à partir de l’événement prévu

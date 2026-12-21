@@ -5,6 +5,9 @@ const timingEvidence = new Map([
 ]);
 
 const stageOrder = ['train', 'calibration', 'selection', 'test'];
+const sourceBySeries = new Map([...timingEvidence].map(([id,evidence]) => [evidence.series,id]));
+
+export const sourceIdForSeries = series => sourceBySeries.get(series);
 
 export function summarizeDataset(report) {
   if (report?.benchmark?.status !== 'evaluated') return null;

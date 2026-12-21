@@ -1,11 +1,11 @@
 import {plan} from './router.js';
 import {createI18n, resolveLanguage} from './i18n.js';
-import {summarizeDataset} from './datasets.js';
+import {sourceIdForSeries, summarizeDataset} from './datasets.js';
 
 const $ = (id) => document.getElementById(id);
 const remote = 'https://raw.githubusercontent.com/Simo-Mesbahi/grande-region-mobility-lab/published-data/';
 const germanRemote = remote.replace('published-data/', 'germany-data/');
-const palette = ['#496285', '#a35423', '#078575', '#235be1'];
+const palette = ['#496285', '#a35423', '#078575', '#235be1', '#864580'];
 const local = './data/';
 const languagePreference = 'mobility-language';
 const reportUrls = new WeakMap();
@@ -25,6 +25,7 @@ const stationLabel = (report, key) => report.station_labels?.[key] ?? title(key)
 const modelLabel = (id, name) => i18n.t('model.' + id, {}, name);
 const countryLabel = code => i18n.t('country.' + code, {}, code);
 const sourceLabel = input => i18n.t('source.' + input.id, {}, input.label);
+const seriesLabel = name => sourceLabel({id:sourceIdForSeries(name),label:name});
 const sourceLicence = input => input.id === 'infrabel' ? i18n.t('producerLicence') : input.license;
 
 function renderLanguage() {
@@ -346,6 +347,53 @@ function renderStations() {
     row([stationLabel(report,x.station),countryLabel(x.country),n(x.days),n(x.n),minutes(x.p90_delay),pct(x.rate)])));
 }
 
+function showSourceCounts(counts) {
+  if (!counts || !Object.keys(counts).length) return '—';
+  const list=elm('div',null,'source-mix');
+  for (const [name,n] of Object.entries(counts)) list.append(elm('span',seriesLabel(name)+' · '+i18n.n(n)));
+  return list;
+}
+
+function coverageRiskRange(data) {
+  const {pct}=i18n;
+  if (!data.planned) return '—';
+  return pct(data.missed/data.planned)+' – '+pct((data.missed+data.planned-data.labelled)/data.planned);
+}
+
+function renderCoverage(report = selectedReport()) {
+  const audit=report?.coverage;
+  $('coverage-audit').hidden=!audit;
+  if (!audit) return;
+  const {t,date,n,pct}=i18n;
+  const dimension=$('coverage-group').value;
+  const groupLabels={
+    source:seriesLabel,
+    month:key=>date(key+'-01','month'),
+    station:key=>stationLabel(report,key),
+    hour:key=>formatTime(Number(key)*3600),
+    margin:key=>key+' min',
+  };
+  metricbox('coverage-metrics',[
+    [t('coveragePlanned'),n(audit.planned)],
+    [t('coverageShare'),pct(audit.labelled/audit.planned)],
+    [t('coverageUnknown'),n(audit.planned-audit.labelled)],
+    [t('coverageBounds'),coverageRiskRange(audit)],
+  ]);
+  $('coverage-gaps').textContent=t('coverageGaps',{
+    arrival:n(audit.missing.arrival),departure:n(audit.missing.departure),both:n(audit.missing.both),
+  });
+  $('coverage-rows').replaceChildren(...(audit.groups[dimension]??[]).map(entry=>{
+    const share=elm('div',null,'dataset-share');
+    const bar=elm('progress',null,'fill');
+    bar.max=entry.planned;
+    bar.value=entry.labelled;
+    bar.setAttribute('aria-hidden','true');
+    share.append(bar,elm('span',pct(entry.labelled/entry.planned)));
+    return row([groupLabels[dimension](entry.key),n(entry.planned),n(entry.labelled),share,
+      pct(entry.labelled?entry.missed/entry.labelled:null),coverageRiskRange(entry)]);
+  }));
+}
+
 function renderDatasets(report) {
   const {t,date,n,pct}=i18n;
   const data=summarizeDataset(report);
@@ -393,7 +441,8 @@ function renderDatasets(report) {
     bar.value=stage.n;
     bar.setAttribute('aria-hidden','true');
     share.append(bar,elm('span',pct(data.total ? stage.n/data.total : null)));
-    return row([t('split.'+stage.key),date(stage.from,'compact'),date(stage.to,'compact'),n(stage.n),n(stage.missed),share]);
+    return row([t('split.'+stage.key),date(stage.from,'compact'),date(stage.to,'compact'),n(stage.n),n(stage.missed),share,
+      showSourceCounts(stage.sources)]);
   }));
 
   $('dataset-target').textContent=t('datasetTargetDefinition',{minutes:n(benchmark.minimum_transfer_minutes)});
@@ -419,8 +468,9 @@ function renderModels() {
     n(m.test.caught)+' / '+n(m.test.missed)+' · '+pct(m.test.recall_at_budget)
   ])));
   const ci=b.delta_brier_ci;
+  const intervalKey=b.robustness?.bootstrap_days===7?'brierWeeklyInterval':'brierGain';
   $('model-note').textContent=t('alertBudget',{rate:pct(b.alert_budget)})
-    +(ci ? ' '+t('brierGain',{level:pct(.95,0),low:fixed(ci[0],4),high:fixed(ci[1],4)}) : '');
+    +(ci ? ' '+t(intervalKey,{level:pct(.95,0),low:fixed(ci[0],4),high:fixed(ci[1],4)}) : '');
   $('model-legend').replaceChildren(...b.models.map((m,i)=>{
     const e=elm('span');
     const dot=elm('i',null,'swatch'); dot.classList.add('model-color-'+i);
@@ -436,12 +486,57 @@ function renderModels() {
   })));
 }
 
+function renderRobustness(report) {
+  const benchmark=report?.benchmark;
+  const robustness=benchmark?.robustness;
+  $('robustness').hidden=!robustness;
+  if (!robustness) return;
+  const {t,date,n,pct,fixed}=i18n;
+  const candidateName=key=>modelLabel(key,benchmark.models.find(candidate=>candidate.id===key)?.name ?? key);
+  $('walk-forward-rows').replaceChildren(...robustness.windows.map(window=>{
+    const evaluation=window.evaluation;
+    const period=date(evaluation.from,'compact')+' – '+date(evaluation.to,'compact');
+    const gain=window.reference.brier-window.model.brier;
+    return row([period,showSourceCounts(evaluation.sources),n(evaluation.n),fixed(window.model.ap,4),
+      fixed(window.model.brier,4),fixed(window.reference.brier,4),elm('span',fixed(gain,4),'tag '+(gain>0?'good':'warn'))]);
+  }));
+  const wins=robustness.windows.filter(window=>window.model.brier<window.reference.brier).length;
+  $('walk-forward-summary').textContent=robustness.windows.length
+    ?t('walkForwardSummary',{wins:n(wins),windows:n(robustness.windows.length)}) : t('walkForwardUnavailable');
+
+  const heldOut=robustness.held_out_stations;
+  $('unseen-stations-card').hidden=!heldOut;
+  if (heldOut) {
+    $('unseen-stations-list').textContent=heldOut.stations.map(item=>stationLabel(report,item.station)).join(' · ');
+    $('unseen-stations-policy').hidden=!heldOut.cold_start;
+    if (heldOut.cold_start) $('unseen-stations-policy').textContent=t('unseenPolicy',{model:candidateName(heldOut.cold_start)});
+    $('unseen-stations-rows').replaceChildren(...[[benchmark.champion,heldOut.model],['reference',heldOut.reference]].map(
+      ([key,score])=>row([candidateName(key),n(score.n),fixed(score.brier,4),fixed(score.ap,4)])
+    ));
+  }
+
+  $('fixed-policy-rows').replaceChildren(...Object.entries(robustness.fixed_thresholds).map(([key,score])=>
+    row([candidateName(key),pct(score.threshold),pct(score.alert_rate),
+      n(score.caught)+' / '+n(benchmark.splits.test.missed)+' · '+pct(score.recall)])
+  ));
+  $('station-support-rows').replaceChildren(...benchmark.cohorts.filter(item=>item.dimension==='support').map(item=>
+    row([t('support.'+item.name),n(item.n),n(item.missed),fixed(item.brier,4),fixed(item.reference_brier,4),fixed(item.ap,4)])
+  ));
+  const policy=robustness.cold_start;
+  $('cold-start-summary').hidden=!policy;
+  if (policy) $('cold-start-summary').textContent=t('coldStartSummary',{
+    count:n(policy.minimum_support),model:candidateName(policy.id),
+  });
+}
+
 function renderReport(keepSelection = false) {
   const report=selectedReport();
   const {t,n}=i18n;
   renderDatasets(report);
   renderEda();
+  renderCoverage(report);
   renderModels();
+  renderRobustness(report);
   if (!report) {
     $('sim-foot').textContent=t(dataState==='loading'?'simRule':'noPublishedModel');
     return;
@@ -600,6 +695,7 @@ $('archive').addEventListener('change',()=>{
   drawCharts();
 });
 $('analysis-country').addEventListener('change',renderStations);
+$('coverage-group').addEventListener('change',()=>renderCoverage());
 $('sim-station').addEventListener('change',()=>listCases());
 $('sim-case').addEventListener('change',()=>renderSimulation());
 $('threshold').addEventListener('input',()=>renderSimulation(true));

@@ -126,7 +126,7 @@
             <div class="card-header"><div><h2 data-i18n="datasetSplit">How the examples were used</h2><p data-i18n="datasetSplitNote">Models in this benchmark share the same chronological split. Each stage uses a separate set of dates.</p></div></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th data-i18n="purpose">Purpose</th><th data-i18n="from">From</th><th data-i18n="to">To</th><th data-i18n="cases">Cases</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="datasetShare">Share of examples</th></tr></thead>
+                <thead><tr><th data-i18n="purpose">Purpose</th><th data-i18n="from">From</th><th data-i18n="to">To</th><th data-i18n="cases">Cases</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="datasetShare">Share of examples</th><th data-i18n="coverageSource">Source</th></tr></thead>
                 <tbody id="dataset-stages"></tbody>
               </table>
             </div>
@@ -154,6 +154,28 @@
       </section>
       <section id="analyses" class="pane" hidden aria-labelledby="titre-analyses">
         <div class="metrics" id="eda-metrics"></div>
+        <article class="card" id="coverage-audit" hidden>
+          <div class="card-header">
+            <div><h2 data-i18n="coverageAudit">Timing evidence and missing outcomes</h2><p data-i18n="coverageAuditNote">Candidates are the first scheduled departures towards each destination. Known cancellations are excluded where the source identifies them.</p></div>
+            <div class="audit-picker">
+              <label for="coverage-group" data-i18n="coverageGroup">Group by</label>
+              <select id="coverage-group">
+                <option value="source" data-i18n="coverageSource">Source</option>
+                <option value="month" data-i18n="coverageMonth">Month</option>
+                <option value="station" data-i18n="station">Station</option>
+                <option value="margin" data-i18n="plannedMargin">Scheduled transfer time</option>
+                <option value="hour" data-i18n="coverageHour">Arrival hour</option>
+              </select>
+            </div>
+          </div>
+          <div class="metrics audit-metrics" id="coverage-metrics"></div>
+          <p class="note" id="coverage-gaps"></p>
+          <div class="table-wrap scroll audit-table"><table>
+            <thead><tr><th data-i18n="coverageGroupLabel">Group</th><th data-i18n="coveragePlanned">Scheduled candidates</th><th data-i18n="coverageLabelled">With timing evidence</th><th data-i18n="coverageShare">Evidence coverage</th><th data-i18n="observedRisk">Observed risk</th><th data-i18n="coverageBounds">Possible risk range</th></tr></thead>
+            <tbody id="coverage-rows"></tbody>
+          </table></div>
+          <p class="note" data-i18n="coverageBoundsNote">The lower bound treats every unknown outcome as feasible. The upper bound treats every unknown outcome as unfeasible.</p>
+        </article>
         <div class="section-grid">
           <article class="card">
             <div class="card-header"><div><h2 id="titre-analyses">Recorded stops</h2><p data-i18n="dailyNote">Daily counts for the stations in the selected dataset.</p></div></div>
@@ -218,6 +240,42 @@
             <table><thead><tr><th id="cohort-label">Country</th><th data-i18n="testCases">Test cases</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="modelBrier">Model Brier</th><th data-i18n="baselineBrier">Baseline Brier</th><th data-i18n="averagePrecision">Average precision</th></tr></thead><tbody id="cohorts"></tbody></table>
           </div>
         </article>
+        <div class="pane" id="robustness" hidden>
+          <article class="card">
+            <div class="card-header"><div><h2 data-i18n="walkForward">Walk-forward validation</h2><p data-i18n="walkForwardNote">The selected recipe and baseline are refitted for each earlier window. Both learn and calibrate before the evaluation dates.</p></div></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th data-i18n="evaluationWindow">Evaluation window</th><th data-i18n="coverageSource">Source</th><th data-i18n="testCases">Test cases</th><th data-i18n="averagePrecision">Average precision</th><th data-i18n="modelBrier">Model Brier</th><th data-i18n="baselineBrier">Baseline Brier</th><th data-i18n="brierImprovement">Brier gain</th></tr></thead>
+              <tbody id="walk-forward-rows"></tbody>
+            </table></div>
+            <p class="note" id="walk-forward-summary"></p>
+          </article>
+          <div class="section-grid half">
+            <article class="card" id="unseen-stations-card" hidden>
+              <div class="card-header"><div><h2 data-i18n="unseenStations">Unseen-station test</h2><p data-i18n="unseenStationsNote">Up to three stations per country are selected at different training volumes. Both models learn and calibrate using the other stations.</p></div></div>
+              <p class="note" id="unseen-stations-list"></p>
+              <p class="note" id="unseen-stations-policy" hidden></p>
+              <div class="table-wrap audit-table"><table>
+                <thead><tr><th data-i18n="model">Model</th><th data-i18n="testCases">Test cases</th><th data-i18n="testBrier">Test Brier ↓</th><th data-i18n="averagePrecision">Average precision</th></tr></thead>
+                <tbody id="unseen-stations-rows"></tbody>
+              </table></div>
+            </article>
+            <article class="card">
+              <div class="card-header"><div><h2 data-i18n="fixedPolicy">Fixed alert threshold</h2><p data-i18n="fixedPolicyNote">Each threshold was set on the selection period to target a 10% alert rate, then applied to the final test.</p></div></div>
+              <div class="table-wrap"><table>
+                <thead><tr><th data-i18n="model">Model</th><th data-i18n="alertThreshold">Alert threshold</th><th data-i18n="actualAlertRate">Actual alert rate</th><th data-i18n="caughtCases">Outcomes caught</th></tr></thead>
+                <tbody id="fixed-policy-rows"></tbody>
+              </table></div>
+            </article>
+          </div>
+          <article class="card">
+            <div class="card-header"><div><h2 data-i18n="stationSupport">Results by station training support</h2><p data-i18n="stationSupportNote">Test cases are grouped by how many training examples their station had.</p></div></div>
+            <div class="table-wrap"><table>
+              <thead><tr><th data-i18n="coverageGroupLabel">Group</th><th data-i18n="testCases">Test cases</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="modelBrier">Model Brier</th><th data-i18n="baselineBrier">Baseline Brier</th><th data-i18n="averagePrecision">Average precision</th></tr></thead>
+              <tbody id="station-support-rows"></tbody>
+            </table></div>
+            <p class="note" id="cold-start-summary" hidden></p>
+          </article>
+        </div>
       </section>
       <section id="simulation" class="pane" hidden aria-labelledby="titre-simulation">
         <div class="section-grid">

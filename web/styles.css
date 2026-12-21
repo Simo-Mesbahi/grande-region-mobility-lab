@@ -50,6 +50,11 @@ h2 { font-size:1.18rem; letter-spacing:-.026em; line-height:1.25 }
 .dataset-definition { display:grid; grid-template-columns:minmax(90px,1fr) minmax(0,2fr); gap:10px 12px; margin:0; font-size:.88rem }
 .dataset-definition dt { font-weight:650 }
 .dataset-definition dd { margin:0; color:var(--muted) }
+.audit-picker { display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px }
+.audit-picker select { max-width:100% }
+.audit-metrics .metric strong { font-size:clamp(1.05rem,2.1vw,1.65rem) }
+.audit-table { margin-top:12px }
+.source-mix span { display:block; min-width:140px }
 .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
 .metric,.card { background:var(--surface); border:1px solid var(--edge); border-radius:14px; box-shadow:var(--shadow); min-width:0 }
 .metric { padding:15px 17px }
@@ -118,4 +123,4 @@ progress.fill { width:100%; height:12px; appearance:none; border:0; background:#
 progress.fill::-webkit-progress-bar { background:#e8eef8; border-radius:7px }
 progress.fill::-webkit-progress-value { background:#337add; border-radius:7px }
 progress.fill::-moz-progress-bar { background:#337add; border-radius:7px }
-.model-color-0 {background:#496285}.model-color-1 {background:#a35423}.model-color-2 {background:#078575}.model-color-3 {background:#235be1}
+.model-color-0 {background:#496285}.model-color-1 {background:#a35423}.model-color-2 {background:#078575}.model-color-3 {background:#235be1}.model-color-4 {background:#864580}
