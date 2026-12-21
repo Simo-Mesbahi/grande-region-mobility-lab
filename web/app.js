@@ -8,8 +8,11 @@ const pct = v => v == null ? '—' : fixed(v * 100, 1) + ' %';
 const title = s => String(s || '—').replace(/(^|[ -])\p{L}/gu, value => value.toLocaleUpperCase('fr-LU'));
 const localDate = v => new Date(v + 'T12:00:00').toLocaleDateString('fr-LU', {day:'numeric', month:'long', year:'numeric'});
 const remote = 'https://raw.githubusercontent.com/Simo-Mesbahi/grande-region-mobility-lab/published-data/';
+const germanRemote = remote.replace('published-data/', 'germany-data/');
 const palette = ['#496285', '#a35423', '#078575', '#235be1'];
-let network, model, geography, graph, networkBase = './data/';
+const local = './data/';
+let network, model, german, geography, graph, networkBase = local;
+const selectedReport = () => $('archive').value === 'allemagne' ? german : model;
 
 function elm(type, text, cls) {
   const e = document.createElement(type);
@@ -46,7 +49,7 @@ function metricbox(target, values) {
 }
 
 async function json(url) {
-  const response = await fetch(url, {cache:'no-cache'});
+  const response = await fetch(url, {cache:'no-cache', signal:AbortSignal.timeout(12000)});
   if (!response.ok) throw Error('HTTP ' + response.status);
   return response.json();
 }
@@ -62,6 +65,7 @@ async function optional(base, file) {
 function showTab() {
   const name = location.hash.slice(1);
   const active = ['reseau','analyses','modeles','simulation'].includes(name) ? name : 'reseau';
+  $('archive-controls').hidden = active === 'reseau' || !german;
   for (const e of document.querySelectorAll('[data-tab]')) {
     if (e.dataset.tab === active) e.setAttribute('aria-current','page');
     else e.removeAttribute('aria-current');
@@ -159,9 +163,10 @@ function lineChart(id, series, limit, options={}) {
 
 function drawCharts() {
   if (!$('reseau').hidden) drawMap();
-  if (!model) return;
+  const report=selectedReport();
+  if (!report) return;
   if (!$('analyses').hidden) {
-    const values=model.eda.daily;
+    const values=report.eda.daily;
     const max=Math.max(1,...values.map(v=>v.observed || 0));
     const steps=Math.max(1,values.length-1);
     lineChart('daily',[{color:palette[3],points:values.map((v,i)=>[i/steps,v.observed || 0])}],max,{
@@ -169,10 +174,10 @@ function drawCharts() {
     });
   }
   if (!$('modeles').hidden) {
-    const models=model.benchmark.models;
+    const models=report.benchmark.models;
     const labels=[[0,'0 %'],[.25,'25 %'],[.5,'50 %'],[.75,'75 %'],[1,'100 %']];
     lineChart('pr',models.map((m,i)=>({color:palette[i],points:m.curve})),1,{fraction:true,labels});
-    const winner=models.find(m=>m.id===model.benchmark.champion);
+    const winner=models.find(m=>m.id===report.benchmark.champion);
     lineChart('calibration',[{color:palette[3],points:winner.calibration.map(p=>[p.predicted,p.observed])}],1,
       {fraction:true,diagonal:true,dots:true,labels});
   }
@@ -237,12 +242,20 @@ function renderNetwork() {
 }
 
 function renderEda() {
-  if (!model) return;
-  const e=model.eda;
+  const report=selectedReport();
+  if (!report) return;
+  const archive=report===german;
+  const e=report.eda;
+  const description=archive ? 'Arrêts avec révision postérieure' : 'Passages constatés';
+  $('titre-analyses').textContent=description;
+  $('daily').setAttribute('aria-label',description+' par jour');
+  $('analysis-country').hidden=archive;
+  $('heat-caption').textContent='';
   metricbox('eda-metrics',[
     ['Correspondances reconstituées',n(e.paired)],
-    ['Marge réelle insuffisante',n(e.missed)],
-    ['Taux observé',pct(e.missed_rate)],
+    [archive ? 'Marge insuffisante selon DB' : 'Marge réelle insuffisante',n(e.missed)],
+    [archive ? 'Part évaluée du périmètre horaire' : 'Taux observé',
+      archive ? pct(report.evidence.eligible_pairs/report.evidence.planned_pairs) : pct(e.missed_rate)],
     ['Retard à l’arrivée P90',fixed(e.inbound_p90,1)+' min']
   ]);
   $('margin').replaceChildren(...e.margin_bands.map(item=>{
@@ -281,15 +294,18 @@ function renderEda() {
 }
 
 function renderStations() {
-  if (!model) return;
-  const country=$('analysis-country').value;
-  $('stations').replaceChildren(...model.eda.stations.filter(x=>!country || x.country===country).map(x=>
+  const report=selectedReport();
+  if (!report) return;
+  const country=report===german ? 'DE' : $('analysis-country').value;
+  $('stations').replaceChildren(...report.eda.stations.filter(x=>!country || x.country===country).map(x=>
     row([title(x.station),x.country,n(x.days),n(x.n),fixed(x.p90_delay,1)+' min',pct(x.rate)])));
 }
 
 function renderModels() {
-  if (!model) return;
-  const b=model.benchmark;
+  const report=selectedReport();
+  if (!report) return;
+  const archive=report===german;
+  const b=report.benchmark;
   $('champion').textContent=b.champion_name;
   $('models').replaceChildren(...b.models.map(m=>row([
     m.id===b.champion ? elm('strong',m.name) : m.name,
@@ -307,17 +323,45 @@ function renderModels() {
   const splitLabels={train:'Entraînement',calibration:'Calibration',selection:'Sélection',test:'Test final'};
   $('splits').replaceChildren(...Object.entries(b.splits).map(([name,s])=>
     row([splitLabels[name],s.from,s.to,n(s.days),n(s.n),n(s.missed)])));
-  const groups=b.cohorts.filter(x=>x.dimension==='country');
-  $('cohorts').replaceChildren(...['LU','BE','FR','DE'].map(code=>{
+  $('cohort-title').textContent=archive ? 'Résultats par gare allemande' : 'Résultats par pays';
+  $('cohort-label').textContent=archive ? 'Gare' : 'Pays';
+  const groups=b.cohorts.filter(x=>x.dimension===(archive ? 'station' : 'country'));
+  const performance=c=>row([archive ? title(c.name) : c.name,n(c.n),n(c.missed),fixed(c.brier),fixed(c.reference_brier),fixed(c.ap)]);
+  $('cohorts').replaceChildren(...(archive ? groups.map(performance) : ['LU','BE','FR'].map(code=>{
     const c=groups.find(g=>g.name===code);
-    return c ? row([code,n(c.n),n(c.missed),fixed(c.brier),fixed(c.reference_brier),fixed(c.ap)])
-             : row([code,'Aucun cas de test','—','—','—','—']);
+    return c ? performance(c) : row([code,'Aucun cas de test','—','—','—','—']);
+  })));
+}
+
+function renderReport() {
+  const report=selectedReport();
+  if (!report) return;
+  const archive=report===german;
+  if (archive) {
+    const {eligible_pairs, planned_pairs}=report.evidence;
+    $('archive-evidence').textContent=n(eligible_pairs)+' cas sur '+n(planned_pairs)
+      +' correspondances planifiées. Les deux horaires ont une révision DB archivée après leur passage prévu.';
+  } else {
+    $('archive-evidence').textContent='Horaires constatés de Train Nomade et d’Infrabel.';
+  }
+  renderEda();
+  renderModels();
+  const stations=[...new Set(report.benchmark.scenarios.map(s=>s.station))];
+  const preferred=archive ? 'trier hbf' : 'metz';
+  $('sim-station').replaceChildren(...stations.map(s=>{
+    const option=elm('option',title(s));
+    option.value=s;
+    option.selected=s===preferred;
+    return option;
   }));
+  listCases();
+  drawCharts();
 }
 
 function listCases() {
-  if (!model) return;
-  const scenarios=model.benchmark.scenarios;
+  const report=selectedReport();
+  if (!report) return;
+  const scenarios=report.benchmark.scenarios;
   const station=$('sim-station').value;
   $('sim-case').replaceChildren(...scenarios.flatMap((s,i)=>{
     if (s.station!==station) return [];
@@ -329,8 +373,9 @@ function listCases() {
 }
 
 function renderSimulation() {
-  if (!model) return;
-  const s=model.benchmark.scenarios[Number($('sim-case').value)];
+  const report=selectedReport();
+  if (!report) return;
+  const s=report.benchmark.scenarios[Number($('sim-case').value)];
   if (!s) return;
   const limit=Number($('threshold').value)/100;
   $('threshold-text').textContent=pct(limit);
@@ -347,11 +392,16 @@ function renderSimulation() {
   ];
   const stats=elm('dl');
   for (const [k,v] of rows) stats.append(elm('dt',k),elm('dd',v));
+  const archive=report===german;
+  const outcome=archive ? 'Marge reconstituée selon l’archive DB' : 'Marge constatée';
   const details=elm('details');
-  details.append(elm('summary','Voir ce qui s’est produit'),
-    elm('p',(s.missed?'Correspondance irréalisable':'Correspondance réalisable')+' sous l’hypothèse des cinq minutes. Marge constatée de '+fixed(s.actual_margin,1)+' min.','note'));
+  details.append(elm('summary',archive ? 'Voir l’issue reconstituée' : 'Voir ce qui s’est produit'),
+    elm('p',(s.missed?'Correspondance irréalisable':'Correspondance réalisable')+' sous l’hypothèse des cinq minutes. '+outcome+' de '+fixed(s.actual_margin,1)+' min.','note'));
+  $('sim-foot').textContent=archive
+    ? 'Cas issu du test chronologique. Les révisions DB sont horodatées à la minute.'
+    : 'La simulation prend une marge minimale de cinq minutes à la gare.';
   scenario.replaceChildren(elm('h3',description),elm('div',pct(s.probability),'risk'),
-    elm('small','Risque estimé · '+model.benchmark.champion_name),stats,details);
+    elm('small','Risque estimé · '+report.benchmark.champion_name),stats,details);
 }
 
 $('planner').addEventListener('submit',async e=>{
@@ -379,6 +429,13 @@ $('planner').addEventListener('submit',async e=>{
 });
 $('country').addEventListener('change',()=>{renderCities();drawMap();});
 $('city-search').addEventListener('input',renderCities);
+$('archive').addEventListener('change',()=>{
+  const url=new URL(location.href);
+  if ($('archive').value==='allemagne') url.searchParams.set('archives','allemagne');
+  else url.searchParams.delete('archives');
+  history.replaceState(null,'',url);
+  renderReport();
+});
 $('analysis-country').addEventListener('change',renderStations);
 $('sim-station').addEventListener('change',listCases);
 $('sim-case').addEventListener('change',renderSimulation);
@@ -388,9 +445,10 @@ window.addEventListener('resize',drawCharts);
 
 async function start() {
   showTab();
-  const localNet=await optional(networkBase,'network.json');
-  const [updates,updatedModel,localModel]=await Promise.all([
-    optional(remote,'network.json'),optional(remote,'model.json'),optional(networkBase,'model.json')
+  const [updates,updatedModel,localNet,localModel,updatedGerman,localGerman]=await Promise.all([
+    optional(remote,'network.json'),optional(remote,'model.json'),
+    optional(local,'network.json'),optional(local,'model.json'),
+    optional(germanRemote,'germany.json'),optional(local,'germany.json')
   ]);
   network=localNet;
   model=localModel;
@@ -399,17 +457,17 @@ async function start() {
     networkBase=remote;
   }
   if (updatedModel?.schema===1 && (!model || updatedModel.updated_at>=model.updated_at)) model=updatedModel;
+  german=[updatedGerman,localGerman].filter(r=>r?.schema===1 && r.evidence_level==='post_event_archive'
+    && r.benchmark?.status==='evaluated').sort((a,b)=>b.updated_at.localeCompare(a.updated_at))[0];
+  if (german && (!model || new URLSearchParams(location.search).get('archives')==='allemagne')) {
+    $('archive').value='allemagne';
+  }
+  $('archive').querySelector('[value="regional"]').disabled=!model;
   geography=await optional(networkBase,'geography.json');
   renderNetwork();
   if (!network) $('snapshot').textContent='Horaires en attente de publication';
-  if (model) {
-    renderEda();
-    renderModels();
-    const stations=[...new Set(model.benchmark.scenarios.map(s=>s.station))];
-    $('sim-station').replaceChildren(...stations.map(s=>{
-      const o=elm('option',title(s));o.value=s;o.selected=s==='metz';return o;
-    }));
-    listCases();
+  if (selectedReport()) {
+    renderReport();
   } else {
     $('model-note').textContent='La comparaison sera affichée après un entraînement validé.';
     $('sim-foot').textContent='Aucun modèle publié.';
@@ -418,10 +476,10 @@ async function start() {
   credits.replaceChildren(
     elm('p','Périmètre et carte © SIG-GR et producteurs nationaux. Les résultats mesurent la faisabilité horaire, avec une marge de transfert de cinq minutes.'),
     link('Communes SIG-GR', 'https://data.public.lu/fr/datasets/municipalities-in-the-greater-region-2026/'),
-    ...(model?.inputs || []).map(x=>link(x.label+' · '+x.license,x.url)),
+    ...[...(model?.inputs || []),...(german?.inputs || [])].map(x=>link(x.license ? x.label+' · '+x.license : x.label,x.url)),
     link('Code et méthodologie','https://github.com/Simo-Mesbahi/grande-region-mobility-lab')
   );
-  drawCharts();
+  showTab();
 }
 
 start().catch(error=>{$('snapshot').textContent='Données indisponibles · '+error.message;});

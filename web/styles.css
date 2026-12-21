@@ -33,6 +33,10 @@ h1 { font-size:clamp(1.7rem,3vw,2.4rem); line-height:1.13; letter-spacing:-.045e
 h2 { font-size:1.18rem; letter-spacing:-.026em; line-height:1.25 }
 .snapshot,.badge { background:var(--light-blue); color:#184384; font-size:.79rem; padding:7px 10px; border-radius:7px; font-weight:650 }
 .pane { display:grid; gap:16px }
+.archive-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; margin-bottom:16px; padding:11px 15px; border:1px solid var(--edge); border-radius:11px; background:var(--surface) }
+.archive-toolbar div { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px }
+.archive-toolbar p { flex:1 1 270px; color:var(--muted); font-size:.84rem }
+.archive-toolbar select { max-width:100% }
 .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
 .metric,.card { background:var(--surface); border:1px solid var(--edge); border-radius:14px; box-shadow:var(--shadow); min-width:0 }
 .metric { padding:15px 17px }

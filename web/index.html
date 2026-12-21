@@ -31,6 +31,16 @@
         <div><p class="eyebrow">LU · BE · FR · DE</p><h1>Mobilité transfrontalière</h1></div>
         <div id="snapshot" class="snapshot" role="status">Chargement des données…</div>
       </header>
+      <div id="archive-controls" class="archive-toolbar" hidden>
+        <div>
+          <label for="archive">Historique analysé</label>
+          <select id="archive">
+            <option value="regional">Luxembourg · France · Belgique</option>
+            <option value="allemagne">Allemagne · archives Deutsche Bahn</option>
+          </select>
+        </div>
+        <p id="archive-evidence" aria-live="polite"></p>
+      </div>
       <section id="reseau" class="pane" aria-labelledby="titre-reseau">
         <div class="metrics" id="network-metrics"></div>
         <div class="section-grid">
@@ -82,7 +92,7 @@
         </article>
         <article class="card">
           <div class="card-header"><div><h2>Analyse par gare</h2><p>Retard à l’arrivée au 90e percentile et taux de correspondances irréalisables.</p></div>
-            <label class="sr-only" for="analysis-country">Pays des gares</label><select id="analysis-country"><option value="">Tous les pays</option><option>LU</option><option>BE</option><option>FR</option><option>DE</option></select>
+            <label class="sr-only" for="analysis-country">Pays des gares</label><select id="analysis-country"><option value="">Tous les pays</option><option>LU</option><option>BE</option><option>FR</option></select>
           </div>
           <div class="table-wrap scroll"><table><thead><tr><th>Gare</th><th>Pays</th><th>Jours</th><th>Cas</th><th>Retard P90</th><th>Risque observé</th></tr></thead><tbody id="stations"></tbody></table></div>
         </article>
@@ -102,8 +112,8 @@
           <div class="table-wrap"><table><thead><tr><th>Utilisation</th><th>Du</th><th>Au</th><th>Jours</th><th>Cas</th><th>Irréalisables</th></tr></thead><tbody id="splits"></tbody></table></div>
         </article>
         <article class="card">
-          <div class="card-header"><div><h2>Résultats par pays</h2><p>Effectifs de test et performance observée, par lieu de correspondance.</p></div></div>
-          <div class="table-wrap"><table><thead><tr><th>Pays</th><th>Cas de test</th><th>Irréalisables</th><th>Brier modèle</th><th>Brier référence</th><th>Précision moyenne</th></tr></thead><tbody id="cohorts"></tbody></table></div>
+          <div class="card-header"><div><h2 id="cohort-title">Résultats par pays</h2><p>Effectifs et scores sur le test chronologique.</p></div></div>
+          <div class="table-wrap scroll"><table><thead><tr><th id="cohort-label">Pays</th><th>Cas de test</th><th>Irréalisables</th><th>Brier modèle</th><th>Brier référence</th><th>Précision moyenne</th></tr></thead><tbody id="cohorts"></tbody></table></div>
         </article>
       </section>
       <section id="simulation" class="pane" hidden aria-labelledby="titre-simulation">

@@ -73,6 +73,35 @@ Les horaires archivés peuvent refléter des adaptations mises en place le
 jour même. Un modèle à horizon temps réel nécessitera des instantanés
 horodatés capturés avant la décision.
 
+### Archives ferroviaires allemandes
+
+Le sélecteur d’historique propose un benchmark séparé pour les gares allemandes
+du périmètre. Les coordonnées du [catalogue IRIS](https://github.com/derf/Travel-Status-DE-IRIS/blob/master/share/stations.json)
+sont croisées avec les polygones du SIG Grande Région. Les archives mensuelles
+[Deutsche Bahn Timetables collectées par Piet Brömmel](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
+fournissent les horaires et les révisions, sous licence CC BY 4.0.
+
+La reconstruction retient la dernière révision explicite de chaque arrivée et
+de chaque départ quand sa collecte est horodatée à partir de l’événement prévu
+et révisé. Elle choisit le premier départ planifié vers la destination avant
+de vérifier la présence de la révision. Une révision manquante exclut le cas.
+Le tableau de bord affiche les effectifs planifiés et admissibles. Les résultats
+mesurent la marge horaire selon l’archive DB et la règle de cinq minutes. Leur
+précision dépend des révisions disponibles, de la fréquence de collecte et de
+la résolution à la minute. Le simulateur rejoue des cas du test chronologique.
+
+~~~sh
+pip install -r requirements-germany.txt
+python -m mobilitylab.germany
+~~~
+
+Le workflow allemand vérifie les archives les 6 et 16 de chaque mois, à
+03 h 41 UTC. Il réévalue le modèle lorsqu’une source a changé, lors d’un changement
+de code concerné sur main ou sur demande. Une vérification sans nouvelle édition
+conserve la version précédente. Le résultat versionné est publié dans la branche
+germany-data. Le site dispose également d’un instantané embarqué. Le modèle et les
+empreintes de ses sources sont disponibles dans l’artefact germany-model.
+
 ## Mise à jour et coûts
 
 La tâche GitHub Actions fonctionne sur des runners publics standard. Les
