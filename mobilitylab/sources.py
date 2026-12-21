@@ -6,11 +6,12 @@ import hashlib
 import json
 import os
 import tempfile
+from threading import Lock
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -89,16 +90,39 @@ def fetch_index(days: int, workers: int = 3) -> tuple[list[dict], list[dict]]:
                     ttl=1800, max_bytes=2_000_000)
     entries = json.loads(path.read_text())["fichiers"]
     entries = sorted(entries, key=lambda row: row["date"])[-days:]
+    lock = Lock()
+    next_start = 0.0
+
+    def pace() -> None:
+        nonlocal next_start
+        # The provider publishes a limit of 30 requests per ten seconds per IP.
+        # Space starts even when a runner downloads files very quickly.
+        with lock:
+            slot = max(time.monotonic(), next_start)
+            next_start = slot + 0.6
+        time.sleep(max(0.0, slot - time.monotonic()))
+
     def fetch(row: dict) -> dict:
         day = date.fromisoformat(row["date"]).isoformat()
         url = f"https://api.trainnomade.fr/donnees/v1/retards/{day}.csv"
         filename = CACHE / "nomade" / f"{day}.csv.gz"
-        try:
-            download(url, filename, max_bytes=70_000_000, native_gzip=True)
-            return {"date":day,"file":str(filename),"sha256":sha(filename),
-                    "lignes":row["lignes"],"trains":row["trains"]}
-        except (URLError, OSError, ValueError) as err:
-            return {"date": day, "error": str(err)}
+        for attempt in range(3):
+            try:
+                if not filename.exists():
+                    pace()
+                download(url, filename, max_bytes=70_000_000, native_gzip=True)
+                return {"date":day,"file":str(filename),"sha256":sha(filename),
+                        "lignes":row["lignes"],"trains":row["trains"]}
+            except HTTPError as err:
+                if attempt==2 or err.code not in {429,502,503,504}:
+                    return {"date":day,"error":str(err)}
+                retry_after = err.headers.get("Retry-After","")
+                if retry_after and (not retry_after.isdigit() or int(retry_after)>45):
+                    return {"date":day,"error":str(err)}
+                delay = int(retry_after) if retry_after else 5 * (2**attempt)
+                time.sleep(delay)
+            except (URLError, OSError, ValueError) as err:
+                return {"date":day,"error":str(err)}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(fetch, entries))
     return ([row for row in results if "file" in row],

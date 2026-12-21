@@ -45,5 +45,33 @@ class CoreTest(unittest.TestCase):
             self.assertLess(first["day"].max(),second["day"].min())
 
 
+class PromotionTest(unittest.TestCase):
+    def test_incomplete_archives_preserve_the_validated_model(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from mobilitylab.release import promote
+
+        with TemporaryDirectory() as root:
+            folder=Path(root)
+            now="2026-12-21T10:00:00Z"
+            model=folder/"model.json"
+            candidate=folder/"candidate.json"
+            previous={"model_sha256":"a"*64,"updated_at":now,"benchmark":{"status":"evaluated"},
+                      "inputs":[{"id":"train","files":59,"end":"2026-12-19","errors":[]}]}
+            incoming={**previous,"model_sha256":"b"*64,
+                      "inputs":[{"id":"train","files":31,"end":"2026-11-21","errors":[{"error":"429"}]}]}
+            model.write_text(json.dumps(previous))
+            candidate.write_text(json.dumps(incoming))
+            promote(folder,candidate)
+            self.assertEqual(json.loads(model.read_text())["model_sha256"],"a"*64)
+            self.assertEqual(json.loads((folder/"training.json").read_text())["decision"],
+                             "retained_incumbent")
+            incoming["inputs"]=[{"id":"train","files":59,"end":"2026-12-20","errors":[]}]
+            candidate.write_text(json.dumps(incoming))
+            promote(folder,candidate)
+            self.assertEqual(json.loads(model.read_text())["model_sha256"],"b"*64)
+
+
 if __name__=="__main__":
     unittest.main()

@@ -78,7 +78,9 @@ horodatés capturés avant la décision.
 La tâche GitHub Actions fonctionne sur des runners publics standard. Les
 horaires sont recalculés quotidiennement, et l’entraînement se lance le
 dimanche ou manuellement. Les fichiers d’une exécution validée sont publiés
-ensemble dans la branche générée published-data. Le site lit cette branche
+ensemble dans la branche générée published-data. Un candidat entraîné sur des
+sources devenues moins complètes peut être conservé comme expérience sans remplacer
+le modèle publié. Le site lit cette branche
 et conserve un instantané de secours. La branche ne contient que des
 instantanés générés et les derniers scores de validation et de test.
 Les modèles sérialisés restent téléchargeables dans les artefacts du workflow

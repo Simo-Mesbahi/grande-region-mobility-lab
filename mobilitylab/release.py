@@ -1,12 +1,40 @@
 """Validate the public snapshot and preserve the recent benchmark history."""
 from __future__ import annotations
 
+import argparse
 import gzip
 import json
 from pathlib import Path
-import sys
 
 from .sources import atomic_json, sha
+
+
+
+def source_watermark(source: dict) -> str:
+    return source.get("end") or max(source.get("months",[]),default="")
+
+
+def promote(folder: Path, candidate_path: Path) -> None:
+    candidate=json.loads(candidate_path.read_text())
+    target=folder/"model.json"
+    if candidate["benchmark"]["status"]!="evaluated":
+        raise ValueError("Candidate model did not complete evaluation")
+    reasons=[]
+    if target.exists() and target.stat().st_size:
+        incumbent=json.loads(target.read_text())
+        incoming={row["id"]:row for row in candidate["inputs"]}
+        for previous in incumbent["inputs"]:
+            new=incoming.get(previous["id"],{})
+            if source_watermark(new)<source_watermark(previous):
+                reasons.append(f'{previous["id"]}: fin de période en recul')
+            if new.get("files",0)<previous["files"] and (new.get("errors") or not new):
+                reasons.append(f'{previous["id"]}: moins de fichiers exploitables après des erreurs')
+    status={"evaluated_at":candidate["updated_at"],"candidate":candidate["model_sha256"],
+            "decision":"retained_incumbent" if reasons else "promoted","reasons":reasons}
+    if not reasons:
+        atomic_json(target,candidate)
+    atomic_json(folder/"training.json",status)
+    print("Model publication decision:", status["decision"], "; ".join(reasons),flush=True)
 
 
 def validate(folder: Path) -> dict:
@@ -30,11 +58,18 @@ def validate(folder: Path) -> dict:
     if not any(x["id"]==entry["id"] for x in runs):
         runs.append(entry)
     atomic_json(runs_path,runs[-52:])
+    files=["network.json","geography.json","timetable.json.gz","model.json","runs.json"]
+    if (folder/"training.json").exists():
+        files.append("training.json")
     return {"schema":1,"producer":"mobilitylab","date":network["date"],"revision":network["revision"],
-            "files":{name:sha(folder/name) for name in
-                     ("network.json","geography.json","timetable.json.gz","model.json","runs.json")}}
+            "files":{name:sha(folder/name) for name in files}}
 
 
 if __name__=="__main__":
-    root=Path(sys.argv[1])
-    atomic_json(root/"release.json",validate(root))
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root",type=Path)
+    parser.add_argument("--candidate",type=Path)
+    args=parser.parse_args()
+    if args.candidate:
+        promote(args.root,args.candidate)
+    atomic_json(args.root/"release.json",validate(args.root))

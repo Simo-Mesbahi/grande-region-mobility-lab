@@ -60,12 +60,18 @@ jobs:
             git show "$head:release.json" | python -c 'import json,sys; assert json.load(sys.stdin)["producer"] == "mobilitylab"'
             git show "$head:model.json" > dist/data/model.json || true
             git show "$head:runs.json" > dist/data/runs.json || true
+            if git cat-file -e "$head:training.json" 2>/dev/null; then
+              git show "$head:training.json" > dist/data/training.json
+            fi
           fi
           python -m mobilitylab network
           if [ "$REQUESTED_TRAINING" = true ] || [ "$CRON_EXPRESSION" = '53 02 * * 0' ] || [ ! -s dist/data/model.json ]; then
-            python -m mobilitylab model
+            python -m mobilitylab model --out .cache/candidate
+            python -m mobilitylab.release dist/data --candidate .cache/candidate/model.json
+            cp dist/data/training.json .cache/models/publication-decision.json
+          else
+            python -m mobilitylab.release dist/data
           fi
-          python -m mobilitylab.release dist/data
       - name: Publier ensemble les fichiers de la plateforme
         run: |
           set -euo pipefail
@@ -73,6 +79,10 @@ jobs:
           git switch --orphan mobility-generated
           cp dist/data/{network.json,geography.json,timetable.json.gz,model.json,runs.json,release.json} .
           git add network.json geography.json timetable.json.gz model.json runs.json release.json
+          if [ -f dist/data/training.json ]; then
+            cp dist/data/training.json .
+            git add training.json
+          fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publier les données de mobilité'
           git push --force-with-lease="refs/heads/published-data:$head" origin HEAD:refs/heads/published-data
       - name: Conserver le modèle et la provenance
