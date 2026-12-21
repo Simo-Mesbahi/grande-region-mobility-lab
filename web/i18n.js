@@ -29,6 +29,7 @@ export function createI18n(language) {
     full: new Intl.DateTimeFormat(formatLocales, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
     short: new Intl.DateTimeFormat(formatLocales, { day: 'numeric', month: 'short', timeZone: 'UTC' }),
     compact: new Intl.DateTimeFormat(formatLocales, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    month: new Intl.DateTimeFormat(formatLocales, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
   };
   const weekday = new Intl.DateTimeFormat(formatLocales, { weekday: 'short', timeZone: 'UTC' });
   const days = code === 'lb' ? luxembourgishCalendar.days : Array.from(
@@ -52,6 +53,7 @@ export function createI18n(language) {
     if (!value) return '—';
     const instant = new Date(value + 'T12:00:00Z');
     if (code !== 'lb') return dates[style].format(instant);
+    if (style === 'month') return luxembourgishCalendar.months[instant.getUTCMonth()] + ' ' + instant.getUTCFullYear();
     const names = style === 'full' ? luxembourgishCalendar.months : luxembourgishCalendar.shortMonths;
     const dayMonth = instant.getUTCDate() + '. ' + names[instant.getUTCMonth()];
     return style === 'short' ? dayMonth : dayMonth + ' ' + instant.getUTCFullYear();

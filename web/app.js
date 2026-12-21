@@ -1,5 +1,6 @@
 import {plan} from './router.js';
 import {createI18n, resolveLanguage} from './i18n.js';
+import {summarizeDataset} from './datasets.js';
 
 const $ = (id) => document.getElementById(id);
 const remote = 'https://raw.githubusercontent.com/Simo-Mesbahi/grande-region-mobility-lab/published-data/';
@@ -7,6 +8,7 @@ const germanRemote = remote.replace('published-data/', 'germany-data/');
 const palette = ['#496285', '#a35423', '#078575', '#235be1'];
 const local = './data/';
 const languagePreference = 'mobility-language';
+const reportUrls = new WeakMap();
 let network, model, german, geography, graph, networkBase = local;
 let dataState = 'loading';
 let routeView;
@@ -22,6 +24,8 @@ const title = s => String(s || '—').replace(/(^|[ -])\p{L}/gu, value => value.
 const stationLabel = (report, key) => report.station_labels?.[key] ?? title(key);
 const modelLabel = (id, name) => i18n.t('model.' + id, {}, name);
 const countryLabel = code => i18n.t('country.' + code, {}, code);
+const sourceLabel = input => i18n.t('source.' + input.id, {}, input.label);
+const sourceLicence = input => input.id === 'infrabel' ? i18n.t('producerLicence') : input.license;
 
 function renderLanguage() {
   document.documentElement.lang = i18n.code;
@@ -89,9 +93,10 @@ async function optional(base, file) {
 
 function showTab() {
   const name = location.hash.slice(1);
-  const active = ['reseau','analyses','modeles','simulation'].includes(name) ? name : 'reseau';
+  const tabs = [...document.querySelectorAll('[data-tab]')];
+  const active = tabs.some(tab=>tab.dataset.tab===name) ? name : 'reseau';
   $('archive-controls').hidden = active === 'reseau' || !german;
-  for (const e of document.querySelectorAll('[data-tab]')) {
+  for (const e of tabs) {
     if (e.dataset.tab === active) e.setAttribute('aria-current','page');
     else e.removeAttribute('aria-current');
     $(e.dataset.tab).hidden = e.dataset.tab !== active;
@@ -341,6 +346,60 @@ function renderStations() {
     row([stationLabel(report,x.station),countryLabel(x.country),n(x.days),n(x.n),minutes(x.p90_delay),pct(x.rate)])));
 }
 
+function renderDatasets(report) {
+  const {t,date,n,pct}=i18n;
+  const data=summarizeDataset(report);
+  $('dataset-content').hidden=!data;
+  const reportLink=$('dataset-report');
+  const url=report && reportUrls.get(report);
+  reportLink.hidden=!url;
+  if (!data) {
+    $('dataset-version').textContent=t(dataState==='loading'?'loading':'noPublishedModel');
+    return;
+  }
+
+  const benchmark=report.benchmark;
+  $('dataset-version').textContent=t('datasetVersion',{
+    model:modelLabel(benchmark.champion,benchmark.champion_name),
+    date:date(report.updated_at?.slice(0,10)),
+  });
+  if (url) reportLink.href=url;
+
+  metricbox('dataset-metrics',[
+    [t('datasetTrainingCount'),n(data.training)],
+    [t('rebuiltTransfers'),n(data.reconstructed)],
+    [t('testCases'),n(data.test)],
+    [t('datasetStations'),n(data.stations)],
+  ]);
+
+  $('dataset-sources').replaceChildren(...data.sources.map(({input,role,transfers})=>{
+    const citation=elm('div');
+    citation.append(link(sourceLabel(input),input.url));
+    const licence=sourceLicence(input);
+    if (licence) citation.append(elm('small',licence,'dataset-licence'));
+    let period='—';
+    if (input.months?.length) {
+      period=[...input.months].sort().map(month=>date(month+'-01','month')).join(' · ');
+    } else if (input.start && input.end) {
+      period=date(input.start,'compact')+' – '+date(input.end,'compact');
+    }
+    return row([citation,t(role),period,n(input.files),n(input.raw_rows),n(transfers)]);
+  }));
+
+  $('dataset-stages').replaceChildren(...data.stages.map(stage=>{
+    const share=elm('div',null,'dataset-share');
+    const bar=elm('progress',null,'fill');
+    bar.max=data.total || 1;
+    bar.value=stage.n;
+    bar.setAttribute('aria-hidden','true');
+    share.append(bar,elm('span',pct(data.total ? stage.n/data.total : null)));
+    return row([t('split.'+stage.key),date(stage.from,'compact'),date(stage.to,'compact'),n(stage.n),n(stage.missed),share]);
+  }));
+
+  $('dataset-target').textContent=t('datasetTargetDefinition',{minutes:n(benchmark.minimum_transfer_minutes)});
+  $('dataset-evidence').textContent=t(report===german?'datasetGermanEvidence':'datasetRegionalEvidence');
+}
+
 function renderModels() {
   const report=selectedReport();
   const {t,date,n,fixed,pct}=i18n;
@@ -380,6 +439,7 @@ function renderModels() {
 function renderReport(keepSelection = false) {
   const report=selectedReport();
   const {t,n}=i18n;
+  renderDatasets(report);
   renderEda();
   renderModels();
   if (!report) {
@@ -480,8 +540,8 @@ function renderCredits() {
     elm('p',t('credits')),
     link(t('boundarySource'), 'https://data.public.lu/fr/datasets/municipalities-in-the-greater-region-2026/'),
     ...sources.map(source=>{
-      const label=t('source.'+source.id,{},source.label);
-      const licence=source.id==='infrabel' ? t('producerLicence') : source.license;
+      const label=sourceLabel(source);
+      const licence=sourceLicence(source);
       return link(licence ? label+' · '+licence : label, source.url);
     }),
     link(t('codeSource'),'https://github.com/Simo-Mesbahi/grande-region-mobility-lab')
@@ -561,6 +621,8 @@ async function start() {
   if (updatedModel?.schema===1 && (!model || updatedModel.updated_at>=model.updated_at)) model=updatedModel;
   german=[updatedGerman,localGerman].filter(r=>r?.schema===1 && r.evidence_level==='post_event_archive'
     && r.benchmark?.status==='evaluated').sort((a,b)=>b.updated_at.localeCompare(a.updated_at))[0];
+  if (model) reportUrls.set(model,(model===updatedModel ? remote : local)+'model.json');
+  if (german) reportUrls.set(german,(german===updatedGerman ? germanRemote : local)+'germany.json');
   if (german && (!model || new URLSearchParams(location.search).get('archives')==='allemagne')) {
     $('archive').value='allemagne';
   }
@@ -574,4 +636,5 @@ renderLanguage();
 start().catch(()=>{
   dataState='dataUnavailable';
   $('snapshot').textContent=i18n.t(dataState);
+  renderDatasets(selectedReport());
 });

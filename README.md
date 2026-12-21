@@ -9,6 +9,7 @@ d’horaires publiée et une estimation de la marche entre arrêts proches.
 
 - [Grande Région Mobility Lab](https://grande-region-mobility-lab.pages.dev)
 - **Réseau** — carte, audit de couverture par commune et calcul d’itinéraires.
+- **Données** — sources et licences, périodes publiées, effectifs reconstitués par source, volumes réels d’entraînement, de calibration, de sélection et de test, variables et définition de la cible. La vue se met à jour avec les rapports de benchmark publiés.
 - **Analyses** — séries journalières, distribution du risque, carte de chaleur
   horaire et percentiles de retard par gare.
 - **Modèles** — résultats des références et des modèles calibrés, courbes

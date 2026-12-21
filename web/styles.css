@@ -40,6 +40,16 @@ h2 { font-size:1.18rem; letter-spacing:-.026em; line-height:1.25 }
 .archive-toolbar div { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px }
 .archive-toolbar p { flex:1 1 270px; color:var(--muted); font-size:.84rem }
 .archive-toolbar select { max-width:100% }
+.dataset-overview { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 18px }
+.dataset-overview .note { margin-top:4px }
+.dataset-link { display:inline-block; font-size:.84rem; font-weight:650; text-underline-offset:3px }
+#modeles .dataset-link { margin-top:8px }
+.dataset-licence { display:block; margin-top:3px; color:var(--muted); font-size:.78rem }
+.dataset-share { display:grid; grid-template-columns:minmax(62px,1fr) max-content; min-width:118px; align-items:center; gap:8px }
+.dataset-share span { font-variant-numeric:tabular-nums }
+.dataset-definition { display:grid; grid-template-columns:minmax(90px,1fr) minmax(0,2fr); gap:10px 12px; margin:0; font-size:.88rem }
+.dataset-definition dt { font-weight:650 }
+.dataset-definition dd { margin:0; color:var(--muted) }
 .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
 .metric,.card { background:var(--surface); border:1px solid var(--edge); border-radius:14px; box-shadow:var(--shadow); min-width:0 }
 .metric { padding:15px 17px }
@@ -103,7 +113,7 @@ footer a { margin-right:10px }
 @media (max-width:1070px) { .shell {grid-template-columns:170px minmax(0,1fr)} main{padding:24px 20px}.rail{padding:27px 12px}.card{padding:15px} }
 @media (max-width:815px) { .shell{display:block}.rail{height:auto;position:static;gap:12px;padding:12px 15px}.brand{padding:0}.rail-foot{display:none}nav{display:flex;overflow:auto;gap:3px}nav a{font-size:.84rem;padding:6px 8px}nav a > [aria-hidden]{width:14px}main{padding:16px}.top{align-items:flex-start}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.section-grid,.section-grid.half{grid-template-columns:1fr}#map{height:275px} }
 @media (max-width:640px) { .top{flex-direction:column}.top-tools{justify-content:flex-start} }
-@media (max-width:460px) { .top{display:grid;gap:7px}.snapshot{justify-self:start}.card-header{flex-wrap:wrap}.metric{padding:11px}.section-grid{gap:12px} }
+@media (max-width:460px) { .top{display:grid;gap:7px}.snapshot{justify-self:start}.card-header{flex-wrap:wrap}.metric{padding:11px}.section-grid{gap:12px}nav{flex-wrap:wrap} }
 progress.fill { width:100%; height:12px; appearance:none; border:0; background:#e8eef8; border-radius:7px; color:#337add }
 progress.fill::-webkit-progress-bar { background:#e8eef8; border-radius:7px }
 progress.fill::-webkit-progress-value { background:#337add; border-radius:7px }

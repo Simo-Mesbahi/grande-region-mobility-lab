@@ -20,6 +20,7 @@
       </a>
       <nav aria-label="Sections" data-i18n-aria-label="sections">
         <a href="#reseau" data-tab="reseau"><span aria-hidden="true">⌖</span><span data-i18n="network">Network</span></a>
+        <a href="#datasets" data-tab="datasets"><span aria-hidden="true">▤</span><span data-i18n="datasets">Datasets</span></a>
         <a href="#analyses" data-tab="analyses"><span aria-hidden="true">▥</span><span data-i18n="analyses">Analysis</span></a>
         <a href="#modeles" data-tab="modeles"><span aria-hidden="true">≋</span><span data-i18n="models">Models</span></a>
         <a href="#simulation" data-tab="simulation"><span aria-hidden="true">▷</span><span data-i18n="simulation">Simulation</span></a>
@@ -102,6 +103,55 @@
           </div>
         </article>
       </section>
+      <section id="datasets" class="pane" hidden aria-labelledby="dataset-title">
+        <header class="card dataset-overview">
+          <div>
+            <h2 id="dataset-title" data-i18n="trainingDatasets">Training datasets</h2>
+            <p id="dataset-version" class="note" role="status">Loading data…</p>
+          </div>
+          <a id="dataset-report" class="dataset-link" data-i18n="benchmarkReport" hidden>Benchmark report (JSON)</a>
+        </header>
+        <div id="dataset-content" class="pane" hidden>
+          <div class="metrics" id="dataset-metrics"></div>
+          <article class="card">
+            <div class="card-header"><div><h2 data-i18n="datasetSources">Source datasets</h2><p data-i18n="datasetSourcesNote">Source rows belong to the original files. Reconstructed transfers span the full benchmark.</p></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th data-i18n="sourceAndLicence">Source and licence</th><th data-i18n="datasetRole">Role</th><th data-i18n="sourcePeriod">Source period</th><th data-i18n="sourceFiles">Files</th><th data-i18n="rawRows">Source rows</th><th data-i18n="rebuiltTransfers">Reconstructed transfers</th></tr></thead>
+                <tbody id="dataset-sources"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-header"><div><h2 data-i18n="datasetSplit">How the examples were used</h2><p data-i18n="datasetSplitNote">Models in this benchmark share the same chronological split. Each stage uses a separate set of dates.</p></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th data-i18n="purpose">Purpose</th><th data-i18n="from">From</th><th data-i18n="to">To</th><th data-i18n="cases">Cases</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="datasetShare">Share of examples</th></tr></thead>
+                <tbody id="dataset-stages"></tbody>
+              </table>
+            </div>
+          </article>
+          <div class="section-grid half">
+            <article class="card">
+              <div class="card-header"><h2 data-i18n="datasetConstruction">Target and timing evidence</h2></div>
+              <dl class="dataset-definition">
+                <dt data-i18n="datasetRow">One example</dt><dd data-i18n="datasetRowDefinition">A planned connection between two trains at the same station on the same service day.</dd>
+                <dt data-i18n="datasetTarget">Prediction target</dt><dd id="dataset-target"></dd>
+                <dt data-i18n="timingEvidence">Timing evidence</dt><dd id="dataset-evidence"></dd>
+              </dl>
+            </article>
+            <article class="card">
+              <div class="card-header"><h2 data-i18n="datasetFeatures">Model inputs</h2></div>
+              <dl class="dataset-definition">
+                <dt data-i18n="featureTimetable">Timetable</dt><dd data-i18n="plannedMargin">Scheduled transfer time</dd>
+                <dt data-i18n="featureContext">Service context</dt><dd data-i18n="featureContextDefinition">Station, country and data source</dd>
+                <dt data-i18n="featureDirection">Direction</dt><dd data-i18n="featureDirectionDefinition">Origin of the first train and destination of the next train</dd>
+                <dt data-i18n="featureCalendar">Calendar</dt><dd data-i18n="featureCalendarDefinition">Scheduled arrival hour and day of the week</dd>
+              </dl>
+            </article>
+          </div>
+        </div>
+      </section>
       <section id="analyses" class="pane" hidden aria-labelledby="titre-analyses">
         <div class="metrics" id="eda-metrics"></div>
         <div class="section-grid">
@@ -144,6 +194,7 @@
             <table><thead><tr><th data-i18n="model">Model</th><th data-i18n="validationBrier">Validation Brier ↓</th><th data-i18n="testBrier">Test Brier ↓</th><th data-i18n="averagePrecisionUp">Average precision ↑</th><th>ROC-AUC ↑</th><th data-i18n="detectedAtBudget">Cases flagged at the alert budget</th></tr></thead><tbody id="models"></tbody></table>
           </div>
           <p id="model-note" class="note"></p>
+          <a href="#datasets" class="dataset-link" data-i18n="trainingDatasets">Training datasets</a>
         </article>
         <div class="section-grid half">
           <article class="card">
