@@ -9,6 +9,13 @@ const localeTags = { en: 'en-GB', fr: 'fr-FR', lb: 'lb-LU', de: 'de-DE', 'nl-BE'
 const languageCodes = new Map(Object.keys(catalogs).map(code => [code.toLowerCase(), code]));
 languageCodes.set('nl', 'nl-BE');
 
+// Some browsers omit the Luxembourgish calendar from their ICU data.
+const luxembourgishCalendar = {
+  months: ['Januar', 'Februar', 'Mäerz', 'Abrëll', 'Mee', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'],
+  shortMonths: ['Jan.', 'Feb.', 'Mäe.', 'Abr.', 'Mee', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'],
+  days: ['Méi', 'Dën', 'Mët', 'Don', 'Fre', 'Sam', 'Son'],
+};
+
 export function resolveLanguage(requested, saved) {
   return languageCodes.get(requested?.toLowerCase()) ?? languageCodes.get(saved?.toLowerCase()) ?? 'en';
 }
@@ -16,15 +23,18 @@ export function resolveLanguage(requested, saved) {
 export function createI18n(language) {
   const code = resolveLanguage(language);
   const locale = localeTags[code];
+  const formatLocales = code === 'lb' ? [locale, 'de-LU', 'de-DE'] : [locale];
   const catalog = catalogs[code];
   const dates = {
-    full: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    short: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' }),
-    compact: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    full: new Intl.DateTimeFormat(formatLocales, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    short: new Intl.DateTimeFormat(formatLocales, { day: 'numeric', month: 'short', timeZone: 'UTC' }),
+    compact: new Intl.DateTimeFormat(formatLocales, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
   };
-  const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
-  const days = Array.from({ length: 7 }, (_, index) => weekday.format(new Date(Date.UTC(2024, 0, index + 1))));
-  const integer = new Intl.NumberFormat(locale);
+  const weekday = new Intl.DateTimeFormat(formatLocales, { weekday: 'short', timeZone: 'UTC' });
+  const days = code === 'lb' ? luxembourgishCalendar.days : Array.from(
+    { length: 7 }, (_, index) => weekday.format(new Date(Date.UTC(2024, 0, index + 1)))
+  );
+  const integer = new Intl.NumberFormat(formatLocales);
   const numberFormats = new Map();
 
   function format(value, digits, style) {
@@ -33,9 +43,18 @@ export function createI18n(language) {
     if (!numberFormats.has(key)) {
       const options = { style, minimumFractionDigits: digits, maximumFractionDigits: digits };
       if (style === 'unit') options.unit = 'minute';
-      numberFormats.set(key, new Intl.NumberFormat(locale, options));
+      numberFormats.set(key, new Intl.NumberFormat(formatLocales, options));
     }
     return numberFormats.get(key).format(value);
+  }
+
+  function date(value, style = 'full') {
+    if (!value) return '—';
+    const instant = new Date(value + 'T12:00:00Z');
+    if (code !== 'lb') return dates[style].format(instant);
+    const names = style === 'full' ? luxembourgishCalendar.months : luxembourgishCalendar.shortMonths;
+    const dayMonth = instant.getUTCDate() + '. ' + names[instant.getUTCMonth()];
+    return style === 'short' ? dayMonth : dayMonth + ' ' + instant.getUTCFullYear();
   }
 
   return {
@@ -51,7 +70,7 @@ export function createI18n(language) {
     fixed: (value, digits = 3) => format(value, digits, 'decimal'),
     pct: (value, digits = 1) => format(value, digits, 'percent'),
     minutes: (value, digits = 1) => format(value, digits, 'unit'),
-    date: (value, style = 'full') => value ? dates[style].format(new Date(value + 'T12:00:00Z')) : '—',
-    compare: new Intl.Collator(locale, { sensitivity: 'base' }).compare,
+    date,
+    compare: new Intl.Collator(formatLocales, { sensitivity: 'base' }).compare,
   };
 }

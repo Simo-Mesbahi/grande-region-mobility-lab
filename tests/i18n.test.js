@@ -48,7 +48,10 @@ test('dynamic labels use the selected language and format data in that locale', 
   assert.equal(nlUI.t('routeArrival', { time: '07:36' }), 'Aankomst om 07:36');
   assert.equal(enUI.fixed(0.043, 4), '0.0430');
   assert.equal(deUI.fixed(0.043, 4), '0,0430');
-  assert.match(lbUI.date('2026-03-21'), /Mäerz/);
+  assert.equal(lbUI.date('2026-03-21'), '21. Mäerz 2026');
+  assert.equal(lbUI.date('2026-12-21', 'compact'), '21. Dez. 2026');
+  assert.deepEqual(lbUI.days.slice(0, 3), ['Méi', 'Dën', 'Mët']);
+  assert.equal(lbUI.fixed(0.043, 4), '0,0430');
   assert.equal(nlUI.date('2026-12-21'), '21 december 2026');
   assert.equal(frUI.t('feed.future', {}, 'New provider'), 'New provider');
   assert.equal(frUI.minutes(null), '—');
