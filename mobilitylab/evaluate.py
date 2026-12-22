@@ -9,7 +9,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (average_precision_score, brier_score_loss, log_loss,
                              precision_recall_curve, roc_auc_score)
@@ -160,7 +160,10 @@ def block_interval(test,y,p,reference):
     return [float(v) for v in np.quantile(deltas,[.025,.975])]
 
 
-def candidates() -> dict:
+def candidates(training_rows: int) -> dict:
+    from catboost import CatBoostClassifier
+    from xgboost import XGBClassifier
+
     one_hot=ColumnTransformer([("num",StandardScaler(),NUMERIC),
                                ("cat",OneHotEncoder(handle_unknown="ignore",min_frequency=6),CATEGORICAL)])
 
@@ -190,6 +193,19 @@ def candidates() -> dict:
                                       reg_lambda=4, min_child_samples=55, cat_smooth=18,
                                       random_state=42, n_jobs=2, verbosity=-1)),
             {"lgbmclassifier__categorical_feature": list(range(len(NUMERIC), len(FEATURES)))})
+    models.update({
+        "catboost": ("CatBoost", CatBoostClassifier(
+            iterations=220, depth=7, learning_rate=.055, l2_leaf_reg=6, max_ctr_complexity=1,
+            cat_features=CATEGORICAL, has_time=True, thread_count=2, random_seed=42,
+            allow_writing_files=False, verbose=False), {}),
+        "xgboost": ("XGBoost (hist)", make_pipeline(ordinal(), XGBClassifier(
+            tree_method="hist", n_estimators=260, max_depth=6, learning_rate=.045,
+            min_child_weight=20, subsample=.85, colsample_bytree=.9, reg_lambda=5,
+            random_state=42, n_jobs=2, eval_metric="logloss")), {}),
+        "random_forest": ("Forêt aléatoire", make_pipeline(ordinal(), RandomForestClassifier(
+            n_estimators=128, max_depth=16, min_samples_leaf=35, max_features=.8,
+            max_samples=min(90_000, training_rows), random_state=42, n_jobs=2)), {}),
+    })
     return models
 
 
@@ -232,6 +248,8 @@ def fit_cold_start(learning, calibration):
 
 def fit_candidate(key, specification, learning, calibration, cold_start=None):
     _, estimator, options = specification
+    if key == "catboost" and not learning["day"].is_monotonic_increasing:
+        learning = learning.sort_values("day", kind="stable")
     estimator.fit(learning[FEATURES], learning["missed"], **options)
     fitted = {"estimator": estimator, "calibration": None, "features": FEATURES, "id": key}
     if key != "reference":
@@ -280,7 +298,7 @@ def temporal_windows(prefix: pd.DataFrame, count: int = 5):
 def compare_refit(champion, training, calibration, evaluation):
     if len(training) > 250_000:
         training = training.sample(n=250_000, random_state=42).sort_index()
-    specifications = candidates()
+    specifications = candidates(len(training))
     baseline = fit_candidate("reference", specifications["reference"], training, calibration)
     fitted = baseline
     policy = None
@@ -334,7 +352,7 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
     selection_probabilities={}
     with threadpool_limits(limits=2):
         policy=fit_cold_start(learning, calibration)
-        for key,specification in candidates().items():
+        for key,specification in candidates(len(learning)).items():
             print("Fitting",specification[0],len(learning),flush=True)
             bundles[key]=fit_candidate(key,specification,learning,calibration,policy)
             p_sel=probabilities(bundles[key],selection)
@@ -354,6 +372,15 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
     y_test=test["missed"]
     p=predictions[champion]
     reference=predictions["reference"]
+    if "lightgbm_native" in predictions:
+        incumbent = next(candidate for candidate in results if candidate["id"] == "lightgbm_native")
+        for candidate in results:
+            if candidate is incumbent:
+                continue
+            candidate["lightgbm_comparison"] = {
+                "brier_gain": incumbent["test"]["brier"] - candidate["test"]["brier"],
+                "interval": block_interval(test, y_test, predictions[candidate["id"]], predictions["lightgbm_native"]),
+            }
     artifact.parent.mkdir(parents=True,exist_ok=True)
     joblib.dump(bundles[champion],artifact,compress=3)
     cohorts=[]
@@ -388,7 +415,7 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
                 "cold_start": {key:policy[key] for key in ("id", "minimum_support", "validation")} if champion!="reference" else None,
                 "fixed_thresholds": {
                     key:fixed_threshold(selection_probabilities[key], predictions[key], y_test)
-                    for key in dict.fromkeys((champion,"reference"))
+                    for key in predictions
                 }}
     return {"status":"evaluated","champion":champion,"champion_name":best["name"],
             "models":results,"cohorts":cohorts,"splits":split,"scenarios":scenarios,

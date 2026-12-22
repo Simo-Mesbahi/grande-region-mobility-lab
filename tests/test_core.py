@@ -1,9 +1,11 @@
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import pandas as pd
 
-from mobilitylab.evaluate import split_temporal
+from mobilitylab.evaluate import split_temporal, train
 from mobilitylab.observations import observed_pairs
 from mobilitylab.timetable import active_services, times
 
@@ -44,12 +46,36 @@ class CoreTest(unittest.TestCase):
         for first, second in zip(parts,parts[1:]):
             self.assertLess(first["day"].max(),second["day"].min())
 
+    def test_all_candidates_share_the_held_out_test_and_fixed_alert_policy(self):
+        days = pd.date_range("2026-07-01", periods=75)
+        data = pd.DataFrame([
+            {"day": day.date().isoformat(), "source": "fixture", "station": f"station-{route % 2}",
+             "country": "FR", "hour": hour, "weekday": day.weekday(), "margin": 6 + route * 4,
+             "origin": f"origin-{hour % 4}", "destination": f"destination-{route}",
+             "missed": int((hour + route * 2 + day.weekday()) % 9 < 3),
+             "arr_train": "1", "dep_train": "2", "arrival": None, "departure": None,
+             "actual_margin": None, "inbound_delay": None, "outbound_delay": None,
+             "fallback_minutes": None}
+            for day in days for hour in range(6, 22) for route in range(4)
+        ]).sample(frac=1, random_state=42)
+        with TemporaryDirectory() as root:
+            benchmark = train(data, Path(root) / "champion.joblib")
+
+        models = {model["id"]: model for model in benchmark["models"]}
+        self.assertEqual(len(models), 8)
+        self.assertEqual(set(benchmark["robustness"]["fixed_thresholds"]), set(models))
+        for key in ("catboost", "xgboost", "random_forest"):
+            result = models[key]
+            self.assertEqual(result["test"]["n"], benchmark["splits"]["test"]["n"])
+            comparison = result["lightgbm_comparison"]
+            self.assertAlmostEqual(comparison["brier_gain"],
+                                   models["lightgbm_native"]["test"]["brier"] - result["test"]["brier"])
+            self.assertLessEqual(*comparison["interval"])
+
 
 class PromotionTest(unittest.TestCase):
     def test_incomplete_archives_preserve_the_validated_model(self):
         import json
-        from pathlib import Path
-        from tempfile import TemporaryDirectory
         from mobilitylab.release import promote
 
         with TemporaryDirectory() as root:

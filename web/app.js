@@ -5,7 +5,7 @@ import {sourceIdForSeries, summarizeDataset} from './datasets.js';
 const $ = (id) => document.getElementById(id);
 const remote = 'https://raw.githubusercontent.com/Simo-Mesbahi/grande-region-mobility-lab/published-data/';
 const germanRemote = remote.replace('published-data/', 'germany-data/');
-const palette = ['#496285', '#a35423', '#078575', '#235be1', '#864580'];
+const palette = ['#496285', '#a35423', '#078575', '#235be1', '#864580', '#bd3050', '#8e6204', '#3d702f'];
 const local = './data/';
 const languagePreference = 'mobility-language';
 const reportUrls = new WeakMap();
@@ -462,11 +462,22 @@ function renderModels() {
   }
   const b=report.benchmark;
   $('champion').textContent=modelLabel(b.champion,b.champion_name);
-  $('models').replaceChildren(...b.models.map(m=>row([
-    m.id===b.champion ? elm('strong',modelLabel(m.id,m.name)) : modelLabel(m.id,m.name),
-    fixed(m.selection.brier,4),fixed(m.test.brier,4),fixed(m.test.ap,4),fixed(m.test.roc_auc,4),
-    n(m.test.caught)+' / '+n(m.test.missed)+' · '+pct(m.test.recall_at_budget)
-  ])));
+  const compareLightgbm=b.models.some(m=>m.lightgbm_comparison);
+  $('lightgbm-comparison').hidden=!compareLightgbm;
+  $('models').replaceChildren(...b.models.map(m=>{
+    const values=[
+      m.id===b.champion ? elm('strong',modelLabel(m.id,m.name)) : modelLabel(m.id,m.name),
+      fixed(m.selection.brier,4),fixed(m.test.brier,4),fixed(m.test.ap,4),fixed(m.test.roc_auc,4),
+      n(m.test.caught)+' / '+n(m.test.missed)+' · '+pct(m.test.recall_at_budget)
+    ];
+    if (compareLightgbm) {
+      const comparison=m.lightgbm_comparison;
+      const gain=comparison ? fixed(comparison.brier_gain,5) : '—';
+      const bounds=comparison?.interval?.map(value=>fixed(value,5));
+      values.push(bounds ? gain+' ['+bounds.join(' – ')+']' : gain);
+    }
+    return row(values);
+  }));
   const ci=b.delta_brier_ci;
   const intervalKey=b.robustness?.bootstrap_days===7?'brierWeeklyInterval':'brierGain';
   $('model-note').textContent=t('alertBudget',{rate:pct(b.alert_budget)})

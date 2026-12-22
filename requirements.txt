@@ -4,3 +4,5 @@ scikit-learn==1.8.0
 shapely==2.1.2
 joblib==1.5.3
 lightgbm==4.6.0
+catboost==1.2.10
+xgboost-cpu==3.5.0

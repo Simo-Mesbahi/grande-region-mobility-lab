@@ -75,8 +75,13 @@ Le modèle emploie la marge planifiée, la gare, l’heure, le jour et le contex
 de desserte. La sélection minimise le score de Brier en validation, après
 calibration sur une période distincte. Le test final utilise des dates ultérieures
 et mesure la précision moyenne, le Brier, le rappel à budget fixe et un
-intervalle par rééchantillonnage de blocs de dates. Les seuils estimés lors de la
-sélection sont également évalués tels quels sur le test final.
+intervalle par rééchantillonnage de blocs de dates. Les huit candidats partagent
+les mêmes partitions chronologiques. CatBoost utilise les catégories natives et
+l’ordre des jours de service. XGBoost utilise les histogrammes sur CPU. La forêt
+aléatoire utilise au plus 90 000 exemples rééchantillonnés par arbre. Chaque
+recette utilise des hyperparamètres fixes. Le test publie le gain de Brier
+face au LightGBM catégoriel avec son intervalle à 95 % et évalue chaque seuil
+d’alerte fixé sur la validation.
 
 L’historique régional utilise les huit dernières éditions Infrabel disponibles et
 jusqu’à 120 fichiers quotidiens Train Nomade. Les fenêtres glissantes réentraînent

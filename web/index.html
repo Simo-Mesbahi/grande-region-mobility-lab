@@ -213,7 +213,7 @@
         <article class="card">
           <div class="card-header"><div><h2 id="titre-modeles" data-i18n="comparison">Model comparison</h2><p data-i18n="comparisonNote">The validation Brier score selects the model. The final test uses later dates.</p></div><div id="champion" class="badge"></div></div>
           <div class="table-wrap">
-            <table><thead><tr><th data-i18n="model">Model</th><th data-i18n="validationBrier">Validation Brier ↓</th><th data-i18n="testBrier">Test Brier ↓</th><th data-i18n="averagePrecisionUp">Average precision ↑</th><th>ROC-AUC ↑</th><th data-i18n="detectedAtBudget">Cases flagged at the alert budget</th></tr></thead><tbody id="models"></tbody></table>
+            <table><thead><tr><th data-i18n="model">Model</th><th data-i18n="validationBrier">Validation Brier ↓</th><th data-i18n="testBrier">Test Brier ↓</th><th data-i18n="averagePrecisionUp">Average precision ↑</th><th>ROC-AUC ↑</th><th data-i18n="detectedAtBudget">Cases flagged at the alert budget</th><th id="lightgbm-comparison" data-i18n="incumbentBrierGain" hidden>Brier gain vs. categorical LightGBM [95% CI]</th></tr></thead><tbody id="models"></tbody></table>
           </div>
           <p id="model-note" class="note"></p>
           <a href="#datasets" class="dataset-link" data-i18n="trainingDatasets">Training datasets</a>
