@@ -17,6 +17,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 from threadpoolctl import threadpool_limits
 
+from .diagnostics import analyse_holdout
+
 NUMERIC=["margin"]
 CATEGORICAL=["station","country","source","origin","destination","hour","weekday"]
 FEATURES=NUMERIC+CATEGORICAL
@@ -417,8 +419,9 @@ def train(data: pd.DataFrame, artifact: Path, protocol: str = "regional") -> dic
                     key:fixed_threshold(selection_probabilities[key], predictions[key], y_test)
                     for key in predictions
                 }}
+    diagnostics = analyse_holdout(test, predictions, champion, robustness["fixed_thresholds"][champion]["threshold"], protocol)
     return {"status":"evaluated","champion":champion,"champion_name":best["name"],
             "models":results,"cohorts":cohorts,"splits":split,"scenarios":scenarios,
             "delta_brier_ci":block_interval(test,y_test,p,reference),
-            "robustness":robustness,
+            "robustness":robustness,"diagnostics":diagnostics,
             "alert_budget":ALERT_FRACTION,"minimum_transfer_minutes":5}
