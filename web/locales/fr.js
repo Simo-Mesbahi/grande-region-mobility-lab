@@ -268,7 +268,7 @@ export default {
   "falseAlerts": "Fausses alertes",
   "allErrorGroups": "Toutes les catégories d’erreurs",
   "meanPrediction": "Risque prédit moyen",
-  "errorTakeaway": "{group} concentre {count} des {all} erreurs de ce type ({share}).",
+  "errorTakeaway": "Le groupe « {group} » concentre {count} des {all} erreurs de ce type ({share}).",
   "noErrorsForMeasure": "Aucun cas pour ce type d’erreur.",
   "minuteUnit": "min",
   "delayPatterns": "Profils de retard des correspondances ratées",
@@ -289,7 +289,7 @@ export default {
   "matchedCases": "Cas comparables",
   "matchedRisk": "Risque dans les cas comparables",
   "adjustedRisk": "Risque ajusté [IC à 95 %]",
-  "territoryInsight": "À {place}, le risque est de {observed} dans les cas comparables et de {adjusted} après pondération. Les profils communs couvrent {matched} des {total} cas de test.",
+  "territoryInsight": "Pour le groupe « {place} », le risque est de {observed} dans les cas comparables et de {adjusted} après pondération. Les profils communs couvrent {matched} des {total} cas de test.",
   "territoryUnavailable": "Une estimation ajustée exige des profils communs avec assez de cas dans au moins deux territoires. Les taux observés sont affichés pour chaque territoire testé.",
   "territoryMethod": "Au moins {area} cas de test par territoire et {cell} par profil partagé. {profiles} profils communs. Les intervalles utilisent des blocs de {days} jours de service.",
 };
