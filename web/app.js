@@ -1,6 +1,7 @@
 import {plan} from './router.js';
 import {createI18n, resolveLanguage} from './i18n.js';
 import {sourceIdForSeries, summarizeDataset} from './datasets.js';
+import {alertComparison, rankErrors, compareSourceMix} from './insights.js';
 
 const $ = (id) => document.getElementById(id);
 const remote = 'https://raw.githubusercontent.com/Simo-Mesbahi/grande-region-mobility-lab/published-data/';
@@ -96,7 +97,9 @@ function showTab() {
   const name = location.hash.slice(1);
   const tabs = [...document.querySelectorAll('[data-tab]')];
   const active = tabs.some(tab=>tab.dataset.tab===name) ? name : 'reseau';
+  $('content').dataset.page=active;
   $('archive-controls').hidden = active === 'reseau' || !german;
+  $('snapshot').hidden = active !== 'reseau';
   for (const e of tabs) {
     if (e.dataset.tab === active) e.setAttribute('aria-current','page');
     else e.removeAttribute('aria-current');
@@ -291,9 +294,10 @@ function renderEda() {
   const {t,n,pct,minutes,days}=i18n;
   const archive=Boolean(report && report===german);
   const description=t(archive?'archivedStops':'recordedStops');
-  $('titre-analyses').textContent=description;
+  $('recorded-activity-title').textContent=description;
   $('daily').setAttribute('aria-label',t('perDay',{label:description}));
   $('analysis-country-control').hidden=archive;
+  $('analysis-period').textContent=report ? testPeriod(report.benchmark.splits.test) : t('loading');
   if (!report) return;
   const e=report.eda;
   $('heat-caption').textContent='';
@@ -455,13 +459,39 @@ function renderModels() {
   const archive=Boolean(report && report===german);
   $('cohort-title').textContent=t(archive?'cohortGermanStation':'cohortCountry');
   $('cohort-label').textContent=t(archive?'station':'country');
-  $('champion').hidden=!report;
+  $('benchmark-summary').hidden=!report;
+  $('benchmark-period').textContent=report ? testPeriod(report.benchmark.splits.test) : t('loading');
+  $('decision-card').hidden=!report?.benchmark.diagnostics?.budgets?.length;
   if (!report) {
     $('model-note').textContent=t(dataState==='loading'?'loading':'modelPending');
     return;
   }
   const b=report.benchmark;
   $('champion').textContent=modelLabel(b.champion,b.champion_name);
+  $('detailed-budget-col').textContent=t('fixedBudgetColumn',{rate:pct(b.alert_budget,0)});
+  const winner=b.models.find(m=>m.id===b.champion);
+  const reference=b.models.find(m=>m.id==='reference');
+  $('summary-brier').textContent=fixed(winner.test.brier,4);
+  $('summary-ap').textContent=fixed(winner.test.ap,4);
+  const gain=reference.test.brier ? (reference.test.brier-winner.test.brier)/reference.test.brier : 0;
+  $('summary-brier-gain').textContent=t('relativeBrierGain',{gain:signed(gain,pct)});
+  const detailed=$('score-details');
+  const layout=$('decision-card').hidden ? 'legacy' : 'ranked';
+  if (detailed.dataset.layout!==layout) {
+    detailed.open=layout==='legacy';
+    detailed.dataset.layout=layout;
+  }
+  if (layout==='ranked') {
+    const selection=$('decision-budget');
+    const value=Number(selection.value)||Math.round(b.alert_budget*100);
+    selection.replaceChildren(...b.diagnostics.budgets.map(budget=>{
+      const option=elm('option',pct(budget.percent/100,0));
+      option.value=budget.percent;
+      option.selected=budget.percent===value;
+      return option;
+    }));
+    renderDecision();
+  }
   const compareLightgbm=b.models.some(m=>m.lightgbm_comparison);
   $('lightgbm-comparison').hidden=!compareLightgbm;
   $('models').replaceChildren(...b.models.map(m=>{
@@ -495,6 +525,140 @@ function renderModels() {
     const c=groups.find(g=>g.name===code);
     return c ? performance(c) : row([countryLabel(code),t('noTestCases'),'—','—','—','—']);
   })));
+}
+
+function testPeriod(test) {
+  const {t,date,n}=i18n;
+  return t('datedTestVolume',{from:date(test.from,'compact'),to:date(test.to,'compact'),count:n(test.n)});
+}
+
+function signed(value, format) {
+  return (value>0 ? '+' : '')+format(value);
+}
+
+function rankingBar(label, count, maximum, result, primary = false) {
+  const bar=elm('li',null,primary ? 'rank-row primary' : 'rank-row');
+  const meter=elm('progress',null,'rank-meter');
+  meter.max=Math.max(1,maximum);
+  meter.value=count;
+  meter.setAttribute('aria-hidden','true');
+  bar.append(elm('span',label),meter,elm('strong',result));
+  return bar;
+}
+
+function renderDecision() {
+  const benchmark=selectedReport()?.benchmark;
+  if (!benchmark) return;
+  const comparison=alertComparison(benchmark,$('decision-budget').value);
+  if (!comparison) return;
+  const {t,n,pct,locale}=i18n;
+  const {rows,selected,reference,n:total,missed,alerts,leaders}=comparison;
+  const names=new Intl.ListFormat(locale).format(leaders.map(model=>modelLabel(model.id,model.name)));
+  $('decision-leader').textContent=t(leaders.length===1 ? 'budgetLeader' : 'budgetLeaders',{
+    model:names,caught:n(leaders[0].caught),missed:n(missed),alerts:n(alerts),cases:n(total),
+  });
+  const name=modelLabel(selected.id,selected.name);
+  const delta=selected.caught-reference.caught;
+  $('decision-metrics').replaceChildren(
+    elm('p',t('selectedAlertSummary',{model:name}),'decision-name'),
+    elm('strong',n(selected.caught),'decision-value'),
+    elm('p',t('caughtOutOf',{missed:n(missed),recall:pct(selected.recall)})),
+    elm('p',t('gainInCases',{delta:signed(delta,n),baseline:n(reference.caught)}),'decision-delta'),
+    elm('p',t('alertQuality',{false:n(selected.falseAlerts),precision:pct(selected.precision)}),'decision-foot'),
+  );
+  $('decision-ranking').replaceChildren(...rows.map(entry=>
+    rankingBar(modelLabel(entry.id,entry.name),entry.caught,missed,n(entry.caught)+' · '+pct(entry.recall),
+      entry.id===benchmark.champion)
+  ));
+}
+
+function errorGroupName(report, field, name) {
+  if (field==='station') return stationLabel(report,name);
+  if (field==='source') return seriesLabel(name);
+  if (field==='margin_band') return name+' '+i18n.t('minuteUnit');
+  if (field==='hour') return formatTime(Number(name)*3600);
+  return i18n.date(name,'compact');
+}
+
+function renderErrorGroups() {
+  const report=selectedReport();
+  const data=report?.benchmark.diagnostics;
+  if (!data) return;
+  const {t,n,pct}=i18n;
+  const field=$('error-dimension').value;
+  const focus=$('error-focus').value;
+  const label=focus==='uncaught' ? t('unflaggedMisses') : t('falseAlerts');
+  const ranked=rankErrors(data.error_slices[field],focus);
+  const total=ranked.reduce((sum,item)=>sum+item[focus],0);
+  const top=ranked.filter(item=>item[focus]>0).slice(0,5);
+  const name=group=>errorGroupName(report,field,group.name);
+  $('error-takeaway').textContent=top.length ? t('errorTakeaway',{
+    group:name(top[0]),count:n(top[0][focus]),share:pct(top[0][focus]/total),all:n(total),
+  }) : t('noErrorsForMeasure',{metric:label});
+  $('error-ranking').replaceChildren(...top.map(group=>
+    rankingBar(name(group),group[focus],total,n(group[focus])+' · '+pct(group[focus]/total))
+  ));
+  $('error-rows').replaceChildren(...ranked.map(group=>row([
+    name(group),n(group.n),n(group.missed),n(group.uncaught),n(group.false_alerts),
+    pct(group.missed/group.n),pct(group.risk),
+  ])));
+}
+
+function renderHoldoutDiagnostics(report) {
+  const benchmark=report?.benchmark;
+  const data=benchmark?.diagnostics;
+  $('holdout-diagnostics').hidden=!data;
+  if (!data) return;
+  const {t,n,pct}=i18n;
+  const policy=benchmark.robustness.fixed_thresholds[benchmark.champion];
+  const missed=benchmark.splits.test.missed;
+  const name=modelLabel(benchmark.champion,benchmark.champion_name);
+  $('error-policy').textContent=t('errorPolicy',{model:name,threshold:pct(policy.threshold,2),rate:pct(policy.alert_rate)});
+  metricbox('error-metrics',[
+    [t('unflaggedMisses'),n(missed-policy.caught)],
+    [t('falseAlerts'),n(policy.alerts-policy.caught)],
+    [t('caughtCases'),pct(policy.recall)],
+  ]);
+  renderErrorGroups();
+
+  const patterns=data.delay_patterns.slice().sort((a,b)=>b.missed-a.missed);
+  const patternName=pattern=>t('pattern.'+pattern.name);
+  $('pattern-rows').replaceChildren(...patterns.map(pattern=>row([
+    patternName(pattern),n(pattern.missed)+' · '+pct(pattern.missed/missed),
+    n(pattern.missed-pattern.caught),
+  ])));
+  $('delay-pattern-summary').textContent=patterns.length ? t('delayPatternSummary',{
+    pattern:patternName(patterns[0]),count:n(patterns[0].missed),share:pct(patterns[0].missed/missed),
+  }) : '';
+
+  const mix=compareSourceMix(benchmark.splits.train,benchmark.splits.test);
+  $('source-mix-rows').replaceChildren(...mix.map(item=>row([
+    seriesLabel(item.source),pct(item.trainShare)+' · '+n(item.trainCount),
+    pct(item.testShare)+' · '+n(item.testCount),
+    t('pointChange',{points:signed(item.change*100,value=>i18n.fixed(value,1))}),
+  ])));
+
+  const territory=data.territories;
+  const groupName=group=>territory.dimension==='station' ? stationLabel(report,group.name) : countryLabel(group.name);
+  const territoryRows=territory.groups.slice().sort((a,b)=>b.n-a.n);
+  const shifts=territoryRows.filter(group=>group.matched)
+    .sort((a,b)=>Math.abs(b.adjusted-b.matched_missed/b.matched)-Math.abs(a.adjusted-a.matched_missed/a.matched));
+  const shift=shifts[0];
+  $('territory-label').textContent=t(territory.dimension);
+  $('territory-insight').textContent=shift ? t('territoryInsight',{
+    place:groupName(shift),observed:pct(shift.matched_missed/shift.matched),adjusted:pct(shift.adjusted),
+    matched:n(territory.matched),total:n(territory.n),
+  }) : t('territoryUnavailable');
+  $('territory-method').textContent=shift ? t('territoryMethod',{
+    profiles:n(territory.profiles),area:n(territory.minimum_area_cases),cell:n(territory.minimum_profile_cases),
+    days:n(territory.block_days),
+  }) : '';
+  $('territory-rows').replaceChildren(...territoryRows.map(group=>row([
+    groupName(group),n(group.n),pct(group.missed/group.n),
+    group.matched ? n(group.matched)+' · '+pct(group.matched/group.n) : '—',
+    group.matched ? pct(group.matched_missed/group.matched) : '—',
+    group.interval ? pct(group.adjusted)+' ['+group.interval.map(value=>pct(value)).join(' – ')+']' : pct(group.adjusted),
+  ])));
 }
 
 function renderRobustness(report) {
@@ -547,6 +711,7 @@ function renderReport(keepSelection = false) {
   renderEda();
   renderCoverage(report);
   renderModels();
+  renderHoldoutDiagnostics(report);
   renderRobustness(report);
   if (!report) {
     $('sim-foot').textContent=t(dataState==='loading'?'simRule':'noPublishedModel');
@@ -705,8 +870,12 @@ $('archive').addEventListener('change',()=>{
   renderReport();
   drawCharts();
 });
+$('archive-proof').open=!matchMedia('(max-width: 640px)').matches;
 $('analysis-country').addEventListener('change',renderStations);
 $('coverage-group').addEventListener('change',()=>renderCoverage());
+$('decision-budget').addEventListener('change',renderDecision);
+$('error-dimension').addEventListener('change',renderErrorGroups);
+$('error-focus').addEventListener('change',renderErrorGroups);
 $('sim-station').addEventListener('change',()=>listCases());
 $('sim-case').addEventListener('change',()=>renderSimulation());
 $('threshold').addEventListener('input',()=>renderSimulation(true));

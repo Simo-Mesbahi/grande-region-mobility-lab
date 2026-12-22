@@ -13,7 +13,9 @@ d’horaires publiée et une estimation de la marche entre arrêts proches.
 - **Analyses** — séries journalières, distribution du risque, carte de chaleur
   horaire, percentiles de retard par gare et audit de couverture avec bornes de risque par cohorte.
 - **Modèles** — résultats des références et des modèles calibrés, courbes
-  précision-rappel, fiabilité des probabilités, validation glissante et tests sur des gares inédites.
+  précision-rappel, fiabilité des probabilités et comparaison à budget d’alertes égal.
+  Les scores détaillés, la validation glissante et les tests sur des gares inédites
+  complètent la synthèse.
 - **Simulation** — prédictions conservées pour des cas du test chronologique,
   seuil d’alerte et comparaison avec l’issue reconstituée.
 
@@ -82,6 +84,23 @@ aléatoire utilise au plus 90 000 exemples rééchantillonnés par arbre. Chaque
 recette utilise des hyperparamètres fixes. Le test publie le gain de Brier
 face au LightGBM catégoriel avec son intervalle à 95 % et évalue chaque seuil
 d’alerte fixé sur la validation.
+
+Le comparateur rétrospectif sélectionne les scores les plus élevés de chaque
+modèle sur le même test. Les sept budgets, de 1 à 30 %, utilisent le même nombre
+d’alertes pour tous les candidats. Les égalités conservent l’ordre initial des
+cas. Les diagnostics d’erreur appliquent le seuil du modèle sélectionné, fixé sur
+la période de validation, puis comptent les correspondances ratées sans alerte
+et les fausses alertes par gare, source, marge, heure et semaine. Les profils de
+retard évaluent chaque écart horaire en gardant l’autre train à l’heure prévue.
+
+La comparaison territoriale utilise la standardisation directe sur les profils
+partagés entre territoires. Les profils croisent trois marges planifiées, trois
+plages horaires et le type de jour. Chaque territoire admissible présente au
+moins 500 cas de test. Chaque profil commun présente au moins 15 cas dans
+chacun de ces territoires. Les poids proviennent des cas comparables réunis.
+La plateforme donne les effectifs bruts, la part comparable et les taux ajustés
+avec intervalles à 95 % par blocs de jours. La collecte et les caractéristiques
+des services peuvent varier entre les territoires et les sources.
 
 L’historique régional utilise les huit dernières éditions Infrabel disponibles et
 jusqu’à 120 fichiers quotidiens Train Nomade. Les fenêtres glissantes réentraînent

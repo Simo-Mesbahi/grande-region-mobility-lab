@@ -52,7 +52,10 @@
             <option value="allemagne" data-i18n="germanArchive">Germany · Deutsche Bahn archives</option>
           </select>
         </div>
-        <p id="archive-evidence" aria-live="polite"></p>
+        <details id="archive-proof" class="archive-proof" open>
+          <summary data-i18n="timingEvidence">Timing evidence</summary>
+          <p id="archive-evidence" aria-live="polite"></p>
+        </details>
       </div>
       <section id="reseau" class="pane" aria-labelledby="titre-reseau">
         <div class="metrics" id="network-metrics"></div>
@@ -153,7 +156,73 @@
         </div>
       </section>
       <section id="analyses" class="pane" hidden aria-labelledby="titre-analyses">
-        <div class="metrics" id="eda-metrics"></div>
+        <article class="card report-hero">
+          <div class="report-heading">
+            <div><h2 id="titre-analyses" data-i18n="riskAnalysis">Transfer risk analysis</h2><p id="analysis-period"></p></div>
+            <a href="#datasets" class="report-link" data-i18n="trainingDatasets">Training datasets</a>
+          </div>
+          <div class="metrics report-metrics" id="eda-metrics"></div>
+        </article>
+        <div class="pane" id="holdout-diagnostics" hidden>
+          <article class="card">
+            <div class="card-header">
+              <div><h2 data-i18n="errorFocus">Where alerts miss</h2><p id="error-policy"></p></div>
+              <div class="diagnostic-controls">
+                <div><label for="error-dimension" data-i18n="coverageGroup">Group by</label>
+                  <select id="error-dimension">
+                    <option value="station" data-i18n="station">Station</option>
+                    <option value="source" data-i18n="coverageSource">Source</option>
+                    <option value="margin_band" data-i18n="plannedMargin">Scheduled transfer time</option>
+                    <option value="hour" data-i18n="coverageHour">Arrival hour</option>
+                    <option value="week" data-i18n="testWeek">Week</option>
+                  </select>
+                </div>
+                <div><label for="error-focus" data-i18n="rankBy">Rank by</label>
+                  <select id="error-focus">
+                    <option value="uncaught" data-i18n="unflaggedMisses">Unflagged missed transfers</option>
+                    <option value="false_alerts" data-i18n="falseAlerts">False alerts</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="metrics diagnostic-metrics" id="error-metrics"></div>
+            <p class="insight" id="error-takeaway" aria-live="polite"></p>
+            <ol class="rank-list" id="error-ranking"></ol>
+            <details class="disclosure">
+              <summary data-i18n="allErrorGroups">All error groups</summary>
+              <div class="table-wrap scroll" tabindex="0" role="region" aria-label="All error groups" data-i18n-aria-label="allErrorGroups"><table>
+                <thead><tr><th data-i18n="coverageGroupLabel">Group</th><th data-i18n="testCases">Test cases</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="unflaggedMisses">Unflagged missed transfers</th><th data-i18n="falseAlerts">False alerts</th><th data-i18n="observedRisk">Observed risk</th><th data-i18n="meanPrediction">Mean predicted risk</th></tr></thead>
+                <tbody id="error-rows"></tbody>
+              </table></div>
+            </details>
+          </article>
+          <div class="section-grid half">
+            <article class="card">
+              <div class="card-header"><div><h2 data-i18n="delayPatterns">Delay patterns behind missed transfers</h2><p data-i18n="delayPatternsNote">For each observed miss, compare one recorded delay at a time with the other train kept at its scheduled time.</p></div></div>
+              <div class="table-wrap" tabindex="0" role="region" data-i18n-aria-label="delayPatterns"><table>
+                <thead><tr><th data-i18n="timingPattern">Timing pattern</th><th data-i18n="unfeasible">Unfeasible</th><th data-i18n="unflaggedMisses">Unflagged missed transfers</th></tr></thead>
+                <tbody id="pattern-rows"></tbody>
+              </table></div>
+              <p class="note" id="delay-pattern-summary"></p>
+            </article>
+            <article class="card">
+              <div class="card-header"><div><h2 data-i18n="benchmarkSourceMix">Training and test source mix</h2><p data-i18n="sourceMixNote">Shares show how each source contributes to model training and to the final test.</p></div></div>
+              <div class="table-wrap" tabindex="0" role="region" data-i18n-aria-label="benchmarkSourceMix"><table>
+                <thead><tr><th data-i18n="coverageSource">Source</th><th data-i18n="split.train">Training</th><th data-i18n="split.test">Final test</th><th data-i18n="shareChange">Change</th></tr></thead>
+                <tbody id="source-mix-rows"></tbody>
+              </table></div>
+            </article>
+          </div>
+          <article class="card">
+            <div class="card-header"><div><h2 data-i18n="territoryComparison">Compare places on a common profile</h2><p data-i18n="territoryNote">Each eligible place is weighted to the same mix of planned connection times, arrival periods and weekdays or weekends.</p></div></div>
+            <p class="insight" id="territory-insight"></p>
+            <div class="table-wrap scroll audit-table" tabindex="0" role="region" data-i18n-aria-label="territoryComparison"><table>
+              <thead><tr><th id="territory-label" data-i18n="country">Country</th><th data-i18n="testCases">Test cases</th><th data-i18n="observedRisk">Observed risk</th><th data-i18n="matchedCases">Comparable cases</th><th data-i18n="matchedRisk">Risk in comparable cases</th><th data-i18n="adjustedRisk">Mix-adjusted risk [95% CI]</th></tr></thead>
+              <tbody id="territory-rows"></tbody>
+            </table></div>
+            <p class="note" id="territory-method"></p>
+          </article>
+        </div>
         <article class="card" id="coverage-audit" hidden>
           <div class="card-header">
             <div><h2 data-i18n="coverageAudit">Timing evidence and missing outcomes</h2><p data-i18n="coverageAuditNote">Candidates are the first scheduled departures towards each destination. Known cancellations are excluded where the source identifies them.</p></div>
@@ -178,7 +247,7 @@
         </article>
         <div class="section-grid">
           <article class="card">
-            <div class="card-header"><div><h2 id="titre-analyses">Recorded stops</h2><p data-i18n="dailyNote">Daily counts for the stations in the selected dataset.</p></div></div>
+            <div class="card-header"><div><h2 id="recorded-activity-title">Recorded stops</h2><p data-i18n="dailyNote">Daily counts for the stations in the selected dataset.</p></div></div>
             <canvas id="daily" role="img" aria-label="Recorded stops per day"></canvas>
           </article>
           <article class="card">
@@ -210,13 +279,27 @@
         </article>
       </section>
       <section id="modeles" class="pane" hidden aria-labelledby="titre-modeles">
-        <article class="card">
-          <div class="card-header"><div><h2 id="titre-modeles" data-i18n="comparison">Model comparison</h2><p data-i18n="comparisonNote">The validation Brier score selects the model. The final test uses later dates.</p></div><div id="champion" class="badge"></div></div>
-          <div class="table-wrap">
-            <table><thead><tr><th data-i18n="model">Model</th><th data-i18n="validationBrier">Validation Brier ↓</th><th data-i18n="testBrier">Test Brier ↓</th><th data-i18n="averagePrecisionUp">Average precision ↑</th><th>ROC-AUC ↑</th><th data-i18n="detectedAtBudget">Cases flagged at the alert budget</th><th id="lightgbm-comparison" data-i18n="incumbentBrierGain" hidden>Brier gain vs. categorical LightGBM [95% CI]</th></tr></thead><tbody id="models"></tbody></table>
+        <article class="card report-hero">
+          <div class="report-heading">
+            <div><h2 id="titre-modeles" data-i18n="comparison">Model comparison</h2><p id="benchmark-period"></p></div>
+            <a href="#datasets" class="report-link" data-i18n="trainingDatasets">Training datasets</a>
           </div>
-          <p id="model-note" class="note"></p>
-          <a href="#datasets" class="dataset-link" data-i18n="trainingDatasets">Training datasets</a>
+          <div id="benchmark-summary" class="benchmark-summary" hidden>
+            <div class="hero-metric"><span data-i18n="selectedOnValidation">Selected on validation</span><strong id="champion"></strong></div>
+            <div class="hero-metric"><span data-i18n="testBrier">Test Brier ↓</span><strong id="summary-brier"></strong><small id="summary-brier-gain"></small></div>
+            <div class="hero-metric"><span data-i18n="averagePrecision">Average precision</span><strong id="summary-ap"></strong></div>
+          </div>
+        </article>
+        <article class="card decision-card" id="decision-card" hidden>
+          <div class="card-header">
+            <div><h2 data-i18n="equalAlertBudget">Models at the same alert budget</h2><p data-i18n="rankedBudgetNote">Rank test cases by predicted risk and issue the same number of alerts for every model.</p></div>
+            <div class="diagnostic-control"><label for="decision-budget" data-i18n="alertCapacity">Share of cases reviewed</label><select id="decision-budget"></select></div>
+          </div>
+          <p class="insight" id="decision-leader" aria-live="polite"></p>
+          <div class="decision-layout">
+            <div class="decision-metrics" id="decision-metrics"></div>
+            <ol class="rank-list" id="decision-ranking"></ol>
+          </div>
         </article>
         <div class="section-grid half">
           <article class="card">
@@ -228,6 +311,14 @@
             <canvas id="calibration" role="img" aria-label="Probability calibration for the selected model" data-i18n-aria-label="calibrationLabel"></canvas>
           </article>
         </div>
+        <details id="score-details" class="card disclosure scores-details" open>
+          <summary data-i18n="fullBenchmark">Full model scores</summary>
+          <p class="note" data-i18n="comparisonNote">The validation Brier score selects the model. The final test uses later dates.</p>
+          <div class="table-wrap audit-table" tabindex="0" role="region" aria-label="Full model scores" data-i18n-aria-label="fullBenchmark">
+            <table><thead><tr><th data-i18n="model">Model</th><th data-i18n="validationBrier">Validation Brier ↓</th><th data-i18n="testBrier">Test Brier ↓</th><th data-i18n="averagePrecisionUp">Average precision ↑</th><th>ROC-AUC ↑</th><th id="detailed-budget-col" data-i18n="detectedAtBudget">Cases flagged at the alert budget</th><th id="lightgbm-comparison" data-i18n="incumbentBrierGain" hidden>Brier gain vs. categorical LightGBM [95% CI]</th></tr></thead><tbody id="models"></tbody></table>
+          </div>
+          <p id="model-note" class="note"></p>
+        </details>
         <article class="card">
           <div class="card-header"><div><h2 data-i18n="evaluation">Evaluation periods</h2><p data-i18n="evaluationNote">The four periods use different, non-overlapping service dates.</p></div></div>
           <div class="table-wrap">
